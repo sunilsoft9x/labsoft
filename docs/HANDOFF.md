@@ -49,3 +49,10 @@ Agents append an entry here when they cannot finish a task (see AGENTS.md). Newe
 - Files touched (branch name): `docs/OPEN_QUESTIONS.md`, `docs/HANDOFF.md` (`task/T-11`).
 - What I think is wrong: T-11 explicitly requires lab archive, while T-25 separately implements transfer and archive; neither resolves the shelf-write-off ledger and authorization rules. Open question 12 records the decision needed. No implementation or tests were changed; the fast suite and builds were not run, T-11 remains unchecked, and no PR was opened.
 - Resolved: 2026-12-09, Claude. Spec 3.2 "Lab archive and shelf write-off": T-11 archives only an empty lab (409 open_issues / open_incidents / stock_remaining otherwise); shelf write-off (delta_total = delta_available = -q, approval via incident.approve, audited, serialised by unit) belongs to T-25. Continue T-11 on this branch.
+
+## T-14: Per-student issue limits need a decision
+- Date / tool: 2026-12-10 / Copilot
+- What I tried: Pulled latest main, created `task/T-14`, and read T-14, Guide 4.4 and 7, Spec 3.2-3.3 and 5-6, the schema, and existing stock, ledger, transaction, authorization and settings code. Searched the repository for limit definitions.
+- Exact error or failing test output: None; implementation is blocked before tests. Spec 3.3 specifies `lab_limits(lab_id, unit_code, max_issue_qty_per_student)`, while Guide 3.1 and the implemented model have no such table. Guide 4.4 calls `LabLimits.Enforce(settings, item, l.Qty)` per line without the student or existing loans, and neither document defines whether the cap applies per line, per basket or to outstanding loans, nor the behavior when no limit exists.
+- Files touched (branch name): `docs/OPEN_QUESTIONS.md`, `docs/HANDOFF.md` (`task/T-14`).
+- What I think is wrong: Choosing aggregation, existing-loan treatment, missing-limit defaults, or concurrency rules would invent a stock policy and may let students bypass a limit using multiple lines or concurrent issues. Open question 16 records the decisions needed. No implementation or tests were changed; the fast suite and builds were not run, T-14 remains unchecked, and no PR was opened.
