@@ -3,7 +3,6 @@ using LabSoft.Domain;
 using LabSoft.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using Microsoft.EntityFrameworkCore.Metadata.Conventions;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace LabSoft.Infrastructure.Persistence;
@@ -36,11 +35,6 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<NotificationOutboxMessage> NotificationOutbox => Set<NotificationOutboxMessage>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
-
-    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
-    {
-        configurationBuilder.Conventions.Remove<ForeignKeyIndexConvention>();
-    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

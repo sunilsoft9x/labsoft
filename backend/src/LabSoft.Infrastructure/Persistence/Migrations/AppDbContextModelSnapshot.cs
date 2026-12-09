@@ -127,6 +127,12 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_asset_units_asset_tag");
 
+                    b.HasIndex("ItemId")
+                        .HasDatabaseName("ix_asset_units_item_id");
+
+                    b.HasIndex("LabId")
+                        .HasDatabaseName("ix_asset_units_lab_id");
+
                     b.ToTable("asset_units", null, t =>
                         {
                             t.HasCheckConstraint("ck_asset_units_status", "status IN ('Available','Issued','UnderRepair','WrittenOff')");
@@ -172,6 +178,9 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                     b.HasIndex("CourseCode")
                         .IsUnique()
                         .HasDatabaseName("ix_courses_course_code");
+
+                    b.HasIndex("DepartmentId")
+                        .HasDatabaseName("ix_courses_department_id");
 
                     b.ToTable("courses", (string)null);
                 });
@@ -344,6 +353,18 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_incidents");
 
+                    b.HasIndex("DecidedBy")
+                        .HasDatabaseName("ix_incidents_decided_by");
+
+                    b.HasIndex("IssueLineId")
+                        .HasDatabaseName("ix_incidents_issue_line_id");
+
+                    b.HasIndex("LabId")
+                        .HasDatabaseName("ix_incidents_lab_id");
+
+                    b.HasIndex("ReportedBy")
+                        .HasDatabaseName("ix_incidents_reported_by");
+
                     b.ToTable("incidents", null, t =>
                         {
                             t.HasCheckConstraint("ck_incidents_decider", "decided_by IS NULL OR decided_by <> reported_by");
@@ -464,13 +485,28 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_issues");
 
+                    b.HasIndex("ApprovedBy")
+                        .HasDatabaseName("ix_issues_approved_by");
+
+                    b.HasIndex("CourseId")
+                        .HasDatabaseName("ix_issues_course_id");
+
+                    b.HasIndex("DepartmentId")
+                        .HasDatabaseName("ix_issues_department_id");
+
                     b.HasIndex("IdempotencyKey")
                         .IsUnique()
                         .HasDatabaseName("ix_issues_idempotency_key");
 
+                    b.HasIndex("IssuedBy")
+                        .HasDatabaseName("ix_issues_issued_by");
+
                     b.HasIndex("ReferenceNumber")
                         .IsUnique()
                         .HasDatabaseName("ix_issues_ref_no");
+
+                    b.HasIndex("RequestedBy")
+                        .HasDatabaseName("ix_issues_requested_by");
 
                     b.HasIndex("LabId", "DueAt")
                         .HasDatabaseName("ix_issues_open")
@@ -559,6 +595,12 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ux_asset_open_line")
                         .HasFilter("line_status = 'Open' AND asset_unit_id IS NOT NULL");
+
+                    b.HasIndex("IssueId")
+                        .HasDatabaseName("ix_issue_lines_issue_id");
+
+                    b.HasIndex("ItemId")
+                        .HasDatabaseName("ix_issue_lines_item_id");
 
                     b.ToTable("issue_lines", null, t =>
                         {
@@ -691,6 +733,12 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_items");
 
+                    b.HasIndex("LocationId")
+                        .HasDatabaseName("ix_items_location_id");
+
+                    b.HasIndex("UnitCode")
+                        .HasDatabaseName("ix_items_unit_code");
+
                     b.HasIndex("LabId", "Sku")
                         .IsUnique()
                         .HasDatabaseName("uq_item_sku");
@@ -785,6 +833,12 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_labs_code");
 
+                    b.HasIndex("DepartmentId")
+                        .HasDatabaseName("ix_labs_department_id");
+
+                    b.HasIndex("MergedIntoLabId")
+                        .HasDatabaseName("ix_labs_merged_into_lab_id");
+
                     b.HasIndex("ShortCode")
                         .IsUnique()
                         .HasDatabaseName("ix_labs_short_code");
@@ -813,6 +867,9 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
 
                     b.HasKey("LabId", "CourseId")
                         .HasName("pk_lab_course_mappings");
+
+                    b.HasIndex("CourseId")
+                        .HasDatabaseName("ix_lab_course_mappings_course_id");
 
                     b.ToTable("lab_course_mappings", (string)null);
                 });
@@ -957,6 +1014,24 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_lab_transfers");
+
+                    b.HasIndex("AssetUnitId")
+                        .HasDatabaseName("ix_lab_transfers_asset_unit_id");
+
+                    b.HasIndex("FromItemId")
+                        .HasDatabaseName("ix_lab_transfers_from_item_id");
+
+                    b.HasIndex("FromLabId")
+                        .HasDatabaseName("ix_lab_transfers_from_lab_id");
+
+                    b.HasIndex("PerformedBy")
+                        .HasDatabaseName("ix_lab_transfers_performed_by");
+
+                    b.HasIndex("ToItemId")
+                        .HasDatabaseName("ix_lab_transfers_to_item_id");
+
+                    b.HasIndex("ToLabId")
+                        .HasDatabaseName("ix_lab_transfers_to_lab_id");
 
                     b.ToTable("lab_transfers", null, t =>
                         {
@@ -1111,9 +1186,18 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_purchase_orders");
 
+                    b.HasIndex("ApprovedBy")
+                        .HasDatabaseName("ix_purchase_orders_approved_by");
+
+                    b.HasIndex("LabId")
+                        .HasDatabaseName("ix_purchase_orders_lab_id");
+
                     b.HasIndex("PoNumber")
                         .IsUnique()
                         .HasDatabaseName("ix_purchase_orders_po_number");
+
+                    b.HasIndex("RequestedBy")
+                        .HasDatabaseName("ix_purchase_orders_requested_by");
 
                     b.ToTable("purchase_orders", null, t =>
                         {
@@ -1158,6 +1242,12 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_purchase_order_lines");
+
+                    b.HasIndex("ItemId")
+                        .HasDatabaseName("ix_purchase_order_lines_item_id");
+
+                    b.HasIndex("PoId")
+                        .HasDatabaseName("ix_purchase_order_lines_po_id");
 
                     b.ToTable("purchase_order_lines", null, t =>
                         {
@@ -1219,6 +1309,9 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_refresh_tokens_token_hash");
 
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_refresh_tokens_user_id");
+
                     b.ToTable("refresh_tokens", (string)null);
                 });
 
@@ -1239,6 +1332,9 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
 
                     b.HasKey("UserId", "DepartmentId")
                         .HasName("pk_staff_department_roles");
+
+                    b.HasIndex("DepartmentId")
+                        .HasDatabaseName("ix_staff_department_roles_department_id");
 
                     b.ToTable("staff_department_roles", null, t =>
                         {
@@ -1263,6 +1359,9 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
 
                     b.HasKey("UserId", "LabId")
                         .HasName("pk_staff_lab_roles");
+
+                    b.HasIndex("LabId")
+                        .HasDatabaseName("ix_staff_lab_roles_lab_id");
 
                     b.ToTable("staff_lab_roles", null, t =>
                         {
@@ -1301,6 +1400,9 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
 
                     b.HasKey("UserId", "LabId", "Permission")
                         .HasName("pk_staff_permission_overrides");
+
+                    b.HasIndex("SetBy")
+                        .HasDatabaseName("ix_staff_permission_overrides_set_by");
 
                     b.ToTable("staff_permission_overrides", null, t =>
                         {
@@ -1514,6 +1616,12 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_storage_locations_code");
 
+                    b.HasIndex("LabId")
+                        .HasDatabaseName("ix_storage_locations_lab_id");
+
+                    b.HasIndex("ParentId")
+                        .HasDatabaseName("ix_storage_locations_parent_id");
+
                     b.ToTable("storage_locations", null, t =>
                         {
                             t.HasCheckConstraint("ck_storage_locations_level", "level IN ('Almirah','Shelf','Box')");
@@ -1672,6 +1780,9 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_student_holds");
+
+                    b.HasIndex("LabId")
+                        .HasDatabaseName("ix_student_holds_lab_id");
 
                     b.HasIndex("StudentId")
                         .HasDatabaseName("ix_holds_active")

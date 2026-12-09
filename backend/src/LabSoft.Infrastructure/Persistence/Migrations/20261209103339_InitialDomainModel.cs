@@ -841,16 +841,61 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
+                name: "ix_asset_units_item_id",
+                table: "asset_units",
+                column: "item_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_asset_units_lab_id",
+                table: "asset_units",
+                column: "lab_id");
+
+            migrationBuilder.CreateIndex(
                 name: "ix_courses_course_code",
                 table: "courses",
                 column: "course_code",
                 unique: true);
 
             migrationBuilder.CreateIndex(
+                name: "ix_courses_department_id",
+                table: "courses",
+                column: "department_id");
+
+            migrationBuilder.CreateIndex(
                 name: "ix_departments_code",
                 table: "departments",
                 column: "code",
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "ix_incidents_decided_by",
+                table: "incidents",
+                column: "decided_by");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_incidents_issue_line_id",
+                table: "incidents",
+                column: "issue_line_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_incidents_lab_id",
+                table: "incidents",
+                column: "lab_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_incidents_reported_by",
+                table: "incidents",
+                column: "reported_by");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_issue_lines_issue_id",
+                table: "issue_lines",
+                column: "issue_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_issue_lines_item_id",
+                table: "issue_lines",
+                column: "item_id");
 
             migrationBuilder.CreateIndex(
                 name: "ux_asset_open_line",
@@ -860,10 +905,30 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                 filter: "line_status = 'Open' AND asset_unit_id IS NOT NULL");
 
             migrationBuilder.CreateIndex(
+                name: "ix_issues_approved_by",
+                table: "issues",
+                column: "approved_by");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_issues_course_id",
+                table: "issues",
+                column: "course_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_issues_department_id",
+                table: "issues",
+                column: "department_id");
+
+            migrationBuilder.CreateIndex(
                 name: "ix_issues_idempotency_key",
                 table: "issues",
                 column: "idempotency_key",
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "ix_issues_issued_by",
+                table: "issues",
+                column: "issued_by");
 
             migrationBuilder.CreateIndex(
                 name: "ix_issues_open",
@@ -878,15 +943,35 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
+                name: "ix_issues_requested_by",
+                table: "issues",
+                column: "requested_by");
+
+            migrationBuilder.CreateIndex(
                 name: "ix_issues_student",
                 table: "issues",
                 columns: new[] { "student_id", "status" });
+
+            migrationBuilder.CreateIndex(
+                name: "ix_items_location_id",
+                table: "items",
+                column: "location_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_items_unit_code",
+                table: "items",
+                column: "unit_code");
 
             migrationBuilder.CreateIndex(
                 name: "uq_item_sku",
                 table: "items",
                 columns: new[] { "lab_id", "sku" },
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "ix_lab_course_mappings_course_id",
+                table: "lab_course_mappings",
+                column: "course_id");
 
             migrationBuilder.CreateIndex(
                 name: "uq_lab_settings",
@@ -896,10 +981,50 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                 .Annotation("Npgsql:NullsDistinct", false);
 
             migrationBuilder.CreateIndex(
+                name: "ix_lab_transfers_asset_unit_id",
+                table: "lab_transfers",
+                column: "asset_unit_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_lab_transfers_from_item_id",
+                table: "lab_transfers",
+                column: "from_item_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_lab_transfers_from_lab_id",
+                table: "lab_transfers",
+                column: "from_lab_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_lab_transfers_performed_by",
+                table: "lab_transfers",
+                column: "performed_by");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_lab_transfers_to_item_id",
+                table: "lab_transfers",
+                column: "to_item_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_lab_transfers_to_lab_id",
+                table: "lab_transfers",
+                column: "to_lab_id");
+
+            migrationBuilder.CreateIndex(
                 name: "ix_labs_code",
                 table: "labs",
                 column: "code",
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "ix_labs_department_id",
+                table: "labs",
+                column: "department_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_labs_merged_into_lab_id",
+                table: "labs",
+                column: "merged_into_lab_id");
 
             migrationBuilder.CreateIndex(
                 name: "ix_labs_short_code",
@@ -920,16 +1045,61 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                 filter: "status = 'Pending'");
 
             migrationBuilder.CreateIndex(
+                name: "ix_purchase_order_lines_item_id",
+                table: "purchase_order_lines",
+                column: "item_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_purchase_order_lines_po_id",
+                table: "purchase_order_lines",
+                column: "po_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_purchase_orders_approved_by",
+                table: "purchase_orders",
+                column: "approved_by");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_purchase_orders_lab_id",
+                table: "purchase_orders",
+                column: "lab_id");
+
+            migrationBuilder.CreateIndex(
                 name: "ix_purchase_orders_po_number",
                 table: "purchase_orders",
                 column: "po_number",
                 unique: true);
 
             migrationBuilder.CreateIndex(
+                name: "ix_purchase_orders_requested_by",
+                table: "purchase_orders",
+                column: "requested_by");
+
+            migrationBuilder.CreateIndex(
                 name: "ix_refresh_tokens_token_hash",
                 table: "refresh_tokens",
                 column: "token_hash",
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "ix_refresh_tokens_user_id",
+                table: "refresh_tokens",
+                column: "user_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_staff_department_roles_department_id",
+                table: "staff_department_roles",
+                column: "department_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_staff_lab_roles_lab_id",
+                table: "staff_lab_roles",
+                column: "lab_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_staff_permission_overrides_set_by",
+                table: "staff_permission_overrides",
+                column: "set_by");
 
             migrationBuilder.CreateIndex(
                 name: "ix_staff_users_email",
@@ -956,10 +1126,25 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
+                name: "ix_storage_locations_lab_id",
+                table: "storage_locations",
+                column: "lab_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_storage_locations_parent_id",
+                table: "storage_locations",
+                column: "parent_id");
+
+            migrationBuilder.CreateIndex(
                 name: "ix_holds_active",
                 table: "student_holds",
                 column: "student_id",
                 filter: "cleared_at IS NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_student_holds_lab_id",
+                table: "student_holds",
+                column: "lab_id");
 
             migrationBuilder.CreateIndex(
                 name: "ix_students_email",

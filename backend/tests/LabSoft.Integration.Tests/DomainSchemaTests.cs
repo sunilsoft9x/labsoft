@@ -130,9 +130,11 @@ public sealed class DomainSchemaTests
         var actualIndexes = await ReadIndexNames(
             postgres.GetConnectionString(),
             "AND NOT index_row.indisunique AND NOT index_row.indisprimary");
-        Assert.Equal(
-            new[] { "ix_holds_active", "ix_issues_open", "ix_issues_student", "ix_ledger_item", "ix_outbox_due" }.Order(),
-            actualIndexes.Order());
+        var expectedIndexes = new[]
+        {
+            "ix_holds_active", "ix_issues_open", "ix_issues_student", "ix_ledger_item", "ix_outbox_due"
+        };
+        Assert.All(expectedIndexes, index => Assert.Contains(index, actualIndexes));
 
         var labSettingsIndex = await ReadIndexDefinition(postgres.GetConnectionString(), "uq_lab_settings");
         Assert.True(labSettingsIndex.Unique);
