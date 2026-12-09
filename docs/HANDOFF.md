@@ -17,3 +17,10 @@ Agents append an entry here when they cannot finish a task (see AGENTS.md). Newe
 - Files touched (branch name): `docs/OPEN_QUESTIONS.md`, `docs/HANDOFF.md` (`task/T-06`).
 - What I think is wrong: The required calculator cannot honour opening hours and produce unambiguous valid due dates for these cases without a business decision. Open question 9 records the decisions needed; no implementation or tests were changed.
 - Resolved: 2026-12-09, Claude. Rules written into Spec 6.1 "Due-date rules" (counter must be open for hand-over; Hourly capped at same-day close; Days = date + N, roll to next working day, due at close_time; extensions; settings fallback). Continue T-06 on this branch; unit tests should cover each numbered rule.
+
+## T-09: Effective fallback permissions need an absence model
+- Date / tool: 2026-12-09 / Copilot
+- What I tried: Pulled latest main, created `task/T-09`, and read T-09, Guide 4.1-4.3 and the staff-role schema, Spec 2.1-2.2 and 3.2-3.3, the existing request middleware, and open questions. Searched the docs and backend for an Incharge absence model and `/api/me` response contract.
+- Exact error or failing test output: None; implementation is blocked by an unspecified authorization decision. T-09 requires `/api/me` to return effective permissions; Spec 3.2 makes Department Head approvals conditional on Incharge availability, and Guide 4.3 requires checking whether all Incharges are marked absent. The specified and implemented staff-role schemas have no absence state or rules for marking it. The docs also do not define how `/api/me` represents conditional fallback and view-only permissions.
+- Files touched (branch name): `docs/OPEN_QUESTIONS.md`, `docs/HANDOFF.md` (`task/T-09`).
+- What I think is wrong: Computing effective fallback approvals without knowing how absence is recorded would invent an authorization rule; returning ordinary approval permissions or silently omitting them could misrepresent access. Open question 10 records the decision needed. No implementation or tests were changed.
