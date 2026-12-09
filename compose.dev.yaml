@@ -1,0 +1,39 @@
+name: labsoft-dev
+
+services:
+  postgres:
+    image: postgres:18.7-bookworm
+    environment:
+      # Dev-only placeholder credentials. Never use these in production.
+      POSTGRES_DB: labsoft
+      POSTGRES_USER: labsoft_owner
+      POSTGRES_PASSWORD: ${POSTGRES_DEV_PASSWORD:-labsoft_dev_password_not_for_prod}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # PostgreSQL 18 images store data under /var/lib/postgresql/18/docker
+      - pgdata_dev:/var/lib/postgresql
+    shm_size: 256mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U labsoft_owner -d labsoft"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  pgdata_dev:
