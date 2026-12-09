@@ -21,6 +21,7 @@ public sealed class DomainSchemaTests
         {
             ["admin_audit_log"] = ["seq", "actor_id", "action", "entity", "entity_id", "before", "after", "client_ip", "created_at"],
             ["asset_units"] = ["id", "item_id", "lab_id", "asset_tag", "serial_no", "status", "acquired_on", "acquisition_cost", "notes"],
+            ["auth_sessions"] = ["session_key", "ticket", "expires_at"],
             ["courses"] = ["id", "course_code", "course_name", "vertical", "department_id", "is_active"],
             ["departments"] = ["id", "code", "name", "hod_email", "writeoff_escalation_value", "status", "archived_at", "archived_by", "created_at", "updated_at"],
             ["idempotency_records"] = ["key", "user_id", "request_hash", "response_status", "response_body", "created_at"],

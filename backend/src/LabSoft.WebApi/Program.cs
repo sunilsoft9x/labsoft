@@ -49,7 +49,7 @@ static string RequireConnectionString(IServiceProvider services) =>
                 "https://accounts.google.com/.well-known/openid-configuration",
                 new OpenIdConnectConfigurationRetriever()));
         builder.Services.AddSingleton(sp => new PostgresTicketStore(
-            RequireConnectionString(sp), sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>()));
+            sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>()));
         builder.Services.AddAuthentication("web").AddCookie("web", options =>
         {
             options.Cookie.Name = "__Host-labsoft";

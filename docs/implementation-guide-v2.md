@@ -377,6 +377,10 @@ CREATE TABLE idempotency_records (
   key text PRIMARY KEY, user_id uuid NOT NULL, request_hash bytea NOT NULL,
   response_status int NOT NULL, response_body jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
 );
+-- Server-side cookie sessions (T-09; ticket is Data Protection encrypted)
+CREATE TABLE auth_sessions (
+  session_key text PRIMARY KEY, ticket bytea NOT NULL, expires_at timestamptz NOT NULL
+);
 ```
 
 ## 3.2 Grants and row-level security
