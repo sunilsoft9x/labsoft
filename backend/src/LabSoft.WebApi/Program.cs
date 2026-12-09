@@ -3,6 +3,8 @@ using LabSoft.Infrastructure.Authorization;
 using LabSoft.Infrastructure.Persistence;
 using LabSoft.Infrastructure.Registry;
 using LabSoft.Infrastructure.Seeding;
+using LabSoft.Infrastructure.Ledger;
+using LabSoft.Infrastructure.Stock;
 using LabSoft.WebApi.Authorization;
 using LabSoft.WebApi.Inventory;
 using LabSoft.WebApi.Authentication;
@@ -67,6 +69,9 @@ static string RequireConnectionString(IServiceProvider services) =>
     if (!migrate && !seed && !importStudents)
     {
         builder.Services.AddScoped<TxRunner>();
+        builder.Services.AddScoped<LedgerWriter>();
+        builder.Services.AddScoped<StockService>();
+        builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<IMeService, MeService>();
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<ICurrentUser, CurrentUser>();
@@ -239,6 +244,7 @@ if (!migrate && !seed)
     app.MapOrganizationEndpoints();
     app.MapStudentEndpoints();
     app.MapInventoryEndpoints();
+    app.MapIssueEndpoints();
 }
 
 app.Run();
