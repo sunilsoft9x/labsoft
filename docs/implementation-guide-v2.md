@@ -407,6 +407,13 @@ Labs are ordinary data, not part of the schema or code. Nothing in the code may 
 
 A `labsoft seed --env dev` command (not a migration) inserts: departments derived from the current lab list, the current labs linked to their departments, one DepartmentHead for the ECE department, the global `lab_settings` row, units, two courses per lab, one Incharge, one Instructor and one Attendant for LAB-IOT-01, three students, storage locations ALM01/SHF01-02/BOX01-02 for IOT01, and these items with opening balances written through the ledger (`OpeningBalance`):
 
+Run the command after applying migrations. Development always reads the repository sample CSV; production reads the path supplied with `--labs`:
+
+```sh
+dotnet run --project backend/src/LabSoft.WebApi -- seed --env dev
+dotnet run --project backend/src/LabSoft.WebApi -- seed --env prod --labs labs.csv --superadmin-email admin@chitkara.edu.in
+```
+
 | SKU | Item | Kind / tracking | Unit | Opening |
 | --- | --- | --- | --- | --- |
 | IOT01-DSO-TBS1102 | Tektronix 100 MHz DSO | Returnable / Serialised | pcs | 20 units DSO-TEK-0001..0020 |
@@ -415,6 +422,12 @@ A `labsoft seed --env dev` command (not a migration) inserts: departments derive
 | IOT01-RES-10K | Resistor 10k 1/4 W | Consumable / Bulk | pcs | 1000 |
 
 Production uses the same command with `--env prod --labs labs.csv`, which seeds only the departments and labs listed in the CSV (`department_code, department_name, lab_code, lab_short_code, lab_name, location`), settings, units and the first SuperAdmin email, and refuses to run if those tables already contain data.
+
+Seed inputs (decided 2026-12-09, see HANDOFF T-05):
+
+- **Department mapping is data, not a requirement on the code.** Prod reads it only from the `labs.csv` the operator supplies. The repository ships `ops/seed/labs.sample.csv` with a *provisional* mapping, used by the dev seed and tests: `ECE` Electronics & Communication (LAB-IOT-01, LAB-VLSI-02, LAB-COMM-06, LAB-PE-07, LAB-PCB-05), `CSE` Computer Science (LAB-AI-04), `ME` Mechanical (LAB-ROB-03, LAB-MECH-08), `AS` Applied Sciences (LAB-CHEM-09, LAB-PHY-10). Locations are placeholders (`TBD`). The real mapping (Open Question 8) replaces this file before the production seed; no code changes.
+- **First SuperAdmin email:** `--superadmin-email <addr>`, falling back to configuration key `Seed:SuperAdminEmail` (env `Seed__SuperAdminEmail`). Required for `--env prod`; the command exits non-zero if it is missing, is not a valid address, or is not in the allowed Google domain (`chitkara.edu.in`, configured as `Authentication:GoogleHostedDomain` and shared with sign-in). It inserts one `users` row with `IsSuperAdmin = true`, `GoogleSub = null` (bound at first sign-in, Guide 4.2), active. Dev seed uses `admin@chitkara.edu.in` unless the option is given.
+- `--labs` is required for `--env prod` and ignored for `--env dev` (dev always uses the sample file). CSV parsing: header row required, UTF-8, trimmed values, all six columns required, `lab_code` unique, `department_code` maps to exactly one `department_name`; any violation exits non-zero before writing anything (single transaction).
 
 # 4. Backend Implementation Blueprint (.NET 10)
 
@@ -751,7 +764,7 @@ public static class StockMath
 
 ### LedgerWriter
 
-`LedgerWriter.Apply(item, unit, action, dTotal, dAvail, refType, refId)` updates `item.TotalQty` and `item.AvailableQty`, throws if either would break `0 <= available <= total`, and adds a `stock_ledger` row with `total_after`, `available_after`, actor, client IP and `notes`. The hash chain is **per item**: `prev_hash` is the `row_hash` of the item's previous ledger row (read while the item row is locked, so the chain is serialised without a global lock), and `row_hash = SHA-256(prev_hash || canonical JSON of the row)`. The first row of an item uses 32 zero bytes.
+`LedgerWriter.Apply(item, unit, action, dTotal, dAvail, refType, refId)` updates `item.TotalQty` and `item.AvailableQty`, throws if either would break `0 <= available <= total`, and adds a `stock_ledger` row with `total_after`, `available_after`, actor, client IP and `notes`. The hash chain is **per item**: `prev_hash` is the `row_hash` of the item's previous ledger row (read while the item row is locked, so the chain is serialised without a global lock), and `row_hash = SHA-256(prev_hash || canonical JSON of the row)`. The first row of an item uses 32 zero bytes. `LedgerHash.Compute(prevHash, row)` is the shared implementation for seed, stock mutations and verification; its fixed-order JSON omits `seq`, `prev_hash` (already prepended), and `row_hash`, writes decimals as invariant `F3` strings, Guids in lowercase `D` format, enums by name, nulls explicitly, and `created_at` as UTC with six fractional digits.
 
 ## 4.5 Days loans: request, approve, hand over
 

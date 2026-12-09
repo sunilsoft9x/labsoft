@@ -9,4 +9,4 @@ From the specification, section 9. Agents add new questions at the bottom; Sunil
 5. Escalation chain for Days overdue (proposed: day 3 Incharge, day 7 Department Head).
 6. Which backup destinations to enable (Google Drive, OneDrive, NAS) and who owns the service accounts.
 7. Who is in the Cloudflare Access staff group (free plan: up to 50 users).
-8. Current list of departments and which labs belong to each.
+8. Current list of departments and which labs belong to each. (Does not block the build: the production `labs.csv` carries it. A provisional mapping is in `ops/seed/labs.sample.csv`.)

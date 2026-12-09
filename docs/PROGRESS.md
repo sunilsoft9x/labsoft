@@ -7,3 +7,5 @@
 | 2026-12-09 | T-03 | Copilot | Added domain entities/enums, PostgreSQL EF configuration and initial migration for all Guide 3.1 tables; verified the schema on PostgreSQL 18 Testcontainers |
 | 2026-12-09 | T-04 | Copilot | Added append-only triggers, runtime role grants, lab-scoped RLS, the migrate command, and PostgreSQL 18 integration coverage |
 | 2026-12-09 | T-04 | Copilot | Addressed PR review: default/future grants, reversible RLS cleanup, secret-provisioned app password guidance, and scoped item insert coverage |
+| 2026-12-09 | T-05 | Copilot | Added idempotent dev and guarded production seed commands, transactional CSV import, opening-balance ledger entries, and PostgreSQL 18 integration coverage |
+| 2026-12-09 | T-05 | Copilot | Added reproducible canonical ledger hashes with microsecond timestamps and verified stored per-item chains |
