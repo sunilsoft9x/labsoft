@@ -6,8 +6,12 @@ Every external package and tool used by LabSoft must use an approved open-source
 
 | Package | Version | Licence | Purpose |
 | --- | --- | --- | --- |
+| `EFCore.NamingConventions` | `10.0.1` | MIT | PostgreSQL snake_case naming conventions for EF Core |
 | `Microsoft.AspNetCore.Mvc.Testing` | `10.0.14` | MIT | In-process `WebApplicationFactory` host for API tests |
+| `Microsoft.EntityFrameworkCore.Design` | `10.0.15` | MIT | EF Core migration design-time support |
 | `Microsoft.NET.Test.Sdk` | `17.14.1` | MIT | .NET test platform runner host |
+| `Npgsql.EntityFrameworkCore.PostgreSQL` | `10.0.4` | PostgreSQL | Entity Framework Core provider for PostgreSQL |
+| `Testcontainers.PostgreSql` | `4.17.0` | MIT | PostgreSQL 18 containers for integration tests |
 | `xunit` | `2.9.3` | Apache-2.0 | Unit, integration, and API test framework |
 | `xunit.runner.visualstudio` | `3.1.4` | Apache-2.0 | xUnit VSTest adapter for `dotnet test` |
 | `coverlet.collector` | `6.0.4` | MIT | Code coverage collector |

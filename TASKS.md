@@ -22,7 +22,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   `compose.dev.yaml` with `postgres:18` and Mailpit; `scripts/dev-up.sh`, `scripts/test.sh`. GitHub Actions workflow: build backend with warnings as errors, run all .NET tests (Docker available on the runner for Testcontainers), build and test frontend.
   Done when: CI is green on a pull request; `./scripts/dev-up.sh` starts Postgres and Mailpit locally.
 
-- [ ] **T-03 Domain model and EF configuration** · Tool: Copilot · Depends: T-01 · Risk: High
+- [x] **T-03 Domain model and EF configuration** · Tool: Copilot · Depends: T-01 · Risk: High
   Entities, enums and EF Core configurations for every table in Guide 3.1 (departments, labs, lab_settings, courses, mappings, staff and role tables, students, holds, units, storage_locations, items, asset_units, purchase orders, issues, issue_lines, incidents, lab_transfers, stock_ledger, admin_audit_log, notification_outbox, refresh_tokens, idempotency_records). Snake-case naming, `numeric(12,3)` quantities, text + CHECK enums, ids from `Guid.CreateVersion7()`.
   Done when: the generated migration's SQL matches Guide 3.1 table by table (columns, types, CHECKs, unique indexes, `UNIQUE NULLS NOT DISTINCT` on lab_settings).
 
