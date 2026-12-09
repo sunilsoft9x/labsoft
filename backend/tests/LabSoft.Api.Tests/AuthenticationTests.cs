@@ -2,12 +2,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Text.Json;
 using LabSoft.Domain;
 using LabSoft.Domain.Entities;
 using LabSoft.Infrastructure.Persistence;
 using LabSoft.Infrastructure.Ledger;
 using LabSoft.WebApi.Authentication;
 using LabSoft.WebApi.Organization;
+using LabSoft.WebApi.Students;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -515,6 +517,102 @@ public sealed class AuthenticationTests : IAsyncLifetime
         settings = await incharge.GetFromJsonAsync<SettingsResponse>($"/api/labs/{labId}/settings");
         Assert.Equal(labId, settings!.LabId);
         Assert.Equal(60, settings.DaysMax);
+    }
+
+    [Fact]
+    public async Task StudentProfile_StudentReadsOnlyOwnHoldsAndCanUpdateOnlyContactPreferences()
+    {
+        var otherStudentId = Guid.CreateVersion7();
+        await using (var db = NewOwnerContext())
+        {
+            db.Students.Add(new Student
+            {
+                Id = otherStudentId,
+                RollNo = "2110999998",
+                Email = "other-student@chitkara.edu.in",
+                FullName = "Other Student",
+                Program = "Test",
+                Batch = "2026"
+            });
+            db.StudentHolds.AddRange(
+                new StudentHold { StudentId = studentId, LabId = labId, Reason = StudentHoldReason.Manual },
+                new StudentHold { StudentId = studentId, LabId = null, Reason = StudentHoldReason.Overdue },
+                new StudentHold { StudentId = otherStudentId, LabId = null, Reason = StudentHoldReason.Damage });
+            await db.SaveChangesAsync();
+        }
+
+        using var client = CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await Login(client,
+            IssueToken(email: "student@chitkara.edu.in", subject: "student-subject"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/students/lookup?roll=2110999999")).StatusCode);
+
+        var profile = await client.GetFromJsonAsync<JsonElement>("/api/students/me");
+        Assert.Equal(studentId, profile.GetProperty("id").GetGuid());
+        Assert.Equal("Test Student", profile.GetProperty("fullName").GetString());
+        Assert.Equal(2, profile.GetProperty("activeHolds").GetArrayLength());
+
+        var updated = await Mutate(client, HttpMethod.Patch, "/api/students/me", new
+        {
+            phone = "+919876543210",
+            notifyPrefs = new { email = false, sms = true },
+            fullName = "Attempted Name Change",
+            isActive = false
+        });
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+
+        await using var verify = NewOwnerContext();
+        var student = await verify.Students.AsNoTracking().SingleAsync(record => record.Id == studentId);
+        Assert.Equal("+919876543210", student.Phone);
+        Assert.False(student.NotifyPrefs.RootElement.GetProperty("email").GetBoolean());
+        Assert.True(student.NotifyPrefs.RootElement.GetProperty("sms").GetBoolean());
+        Assert.Equal("Test Student", student.FullName);
+        Assert.True(student.IsActive);
+
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await Mutate(client, HttpMethod.Patch, "/api/students/me", new { phone = "12345" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await Mutate(client, HttpMethod.Patch, "/api/students/me", new { notifyPrefs = "all" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task StudentLookup_IsStaffOnlyAndRateLimited()
+    {
+        await using (var db = NewOwnerContext())
+        {
+            await db.Issues.Where(issue => issue.Id == issueId).ExecuteUpdateAsync(setters => setters
+                .SetProperty(issue => issue.Status, IssueStatus.Issued)
+                .SetProperty(issue => issue.IssuedAt, DateTime.UtcNow)
+                .SetProperty(issue => issue.DueAt, DateTime.UtcNow.AddHours(1)));
+            db.StudentHolds.Add(new StudentHold
+            {
+                StudentId = studentId,
+                LabId = labId,
+                Reason = StudentHoldReason.Manual
+            });
+            await db.SaveChangesAsync();
+        }
+
+        using var client = CreateClient();
+        Assert.Equal(HttpStatusCode.OK,
+            (await Login(client, IssueToken(subject: "staff-subject"))).StatusCode);
+
+        var lookupResponse = await client.GetAsync("/api/students/lookup?roll=2110999999");
+        Assert.Equal(HttpStatusCode.OK, lookupResponse.StatusCode);
+        var lookup = await lookupResponse.Content.ReadFromJsonAsync<StudentLookupResponse>();
+        Assert.NotNull(lookup);
+        Assert.Equal(studentId, lookup.Id);
+        Assert.Equal("2110999999", lookup.RollNo);
+        Assert.Single(lookup.ActiveHolds);
+        Assert.Single(lookup.OpenIssues);
+
+        for (var i = 1; i < 10; i++)
+        {
+            Assert.Equal(HttpStatusCode.OK,
+                (await client.GetAsync("/api/students/lookup?roll=2110999999")).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests,
+            (await client.GetAsync("/api/students/lookup?roll=2110999999")).StatusCode);
     }
 
     private static async Task<HttpResponseMessage> Mutate(HttpClient client, HttpMethod method, string path, object? body = null)

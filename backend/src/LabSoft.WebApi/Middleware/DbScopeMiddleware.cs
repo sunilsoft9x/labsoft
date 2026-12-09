@@ -83,6 +83,14 @@ public sealed class DbScopeMiddleware(RequestDelegate next)
             .SingleOrDefaultAsync(cancellationToken);
         if (user is null)
         {
+            if (string.Equals(principal.FindFirstValue("kind"), "student", StringComparison.Ordinal) &&
+                await db.Students.AsNoTracking().AnyAsync(
+                    student => student.Id == userId && student.IsActive,
+                    cancellationToken))
+            {
+                return new DatabaseScope([], BypassRls: false, StudentId: userId);
+            }
+
             return new DatabaseScope([], BypassRls: false);
         }
 

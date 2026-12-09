@@ -405,7 +405,7 @@ CREATE POLICY lab_scope ON items
 
 `app.lab_ids` contains the labs the caller is assigned to plus every active lab of each department where the caller is DepartmentHead.
 
-The API sets these with `SELECT set_config('app.lab_ids', @ids, true)` at the start of each request transaction (transaction-local, so pooled connections never leak a previous caller's scope). Background jobs and SuperAdmin set `app.bypass_rls`. Students query only through endpoints that filter by `student_id` from the session.
+The API sets these with `SELECT set_config('app.lab_ids', @ids, true)` at the start of each request transaction (transaction-local, so pooled connections never leak a previous caller's scope). Background jobs and SuperAdmin set `app.bypass_rls`. Student requests also set `app.student_id` from the active session; the `student_holds` policy permits that student to read only their own rows, while its write check continues to require staff lab scope or bypass. Student endpoints still filter by `student_id` from the session.
 
 ## 3.3 Seed data
 
@@ -880,6 +880,10 @@ Note: `ExecuteSql` in `Enqueue` runs immediately on the open transaction, so it 
 | POST | /api/admin/backup-status | Backup host token | { destination, ok, sizeBytes, error? } | 204 |
 | POST | /api/labs/{labId}/archive | LabsManage | { disposal: transfer \| writeoff, targetLabId? } | 200 (409 if open issues or incidents) |
 | POST | /api/labs/{labId}/merge-into/{targetLabId} | LabsManage |  | 200 (transfers stock and locations, archives source) |
+
+#### Student registry CSV
+
+Run `dotnet run --project backend/src/LabSoft.WebApi -- students import --csv <path>` to import a complete registry snapshot. The CSV header must contain exactly `roll_no,email,full_name,program,batch,semester` (columns may be reordered); semester may be blank. The importer validates the entire file before applying it in one serializable transaction, upserts by roll number, activates imported students, and deactivates active students absent from the snapshot. It preserves student-managed phone/notification preferences and Google account bindings.
 | POST | /api/transfers | Incharge of both labs or SuperAdmin | { fromItemId, toLabId, qty \| assetUnitId, reason } | 201 |
 | PUT | /api/labs/{labId}/settings | SettingsEdit | Settings | 200 |
 | GET | /api/labs/{labId}/settings | Staff with access to lab |  | Lab settings, or global defaults |
