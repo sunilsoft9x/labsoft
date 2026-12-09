@@ -48,7 +48,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   `TxRunner` (READ COMMITTED, retry on 40001/40P01 up to 3 times), `DbScopeMiddleware` (sets `app.lab_ids` transaction-locally from assignments incl. Department Head departments), `IdempotencyMiddleware`.
   Done when: tests show a repeated Idempotency-Key returns the same response and writes nothing new; pooled connections never carry a previous request's lab scope.
 
-- [ ] **T-09 Google sign-in, cookie session, /api/me** · Tool: Copilot · Depends: T-03
+- [x] **T-09 Google sign-in, cookie session, /api/me** · Tool: Copilot · Depends: T-03
   Guide 4.1 and 4.2: Google ID token validation (aud list, hd, email_verified, sub binding), cookie auth with PostgreSQL ticket store, antiforgery, rate limiting, `/api/me` returning labs and effective permissions.
   Done when: API tests with a test token issuer cover: wrong hd, unverified email, unknown user (403), sub mismatch (403), success sets an HttpOnly Secure cookie; no token is returned in the body.
 

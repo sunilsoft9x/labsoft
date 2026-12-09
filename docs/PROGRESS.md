@@ -14,3 +14,4 @@
 | 2026-12-09 | T-07 | Copilot | Fixed same-transaction hash chaining from tracked Added rows, documented caller row-lock ownership, and verified three mutations before one save |
 | 2026-12-09 | T-08 | Copilot | Added READ COMMITTED transaction retries, transaction-local lab/Department Head RLS scope and idempotent response replay; verified PostgreSQL 18 integration and full fast suite |
 | 2026-12-09 | T-08 | Copilot | Fixed archived Department Head scope, request-body rewind on retry, rollback/non-cache behavior for non-2xx responses, and health-path middleware bypass; verified the full fast suite |
+| 2026-12-09 | T-09 | Copilot + Claude | Google ID token validation (aud list, hd, email_verified, sub binding), PostgreSQL-backed cookie sessions, antiforgery, auth rate limit, /api/me with per-lab permission modes; Claude fixed the handed-off 404s (connection string read before Build) and made the session store resolve its connection lazily |
