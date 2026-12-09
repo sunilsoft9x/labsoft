@@ -1,30 +1,42 @@
+using System.Net;
 using LabSoft.Domain;
 using LabSoft.Domain.Entities;
 using LabSoft.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
-namespace LabSoft.Infrastructure.Seeding;
+namespace LabSoft.Infrastructure.Ledger;
 
 public sealed class LedgerWriter(AppDbContext db)
 {
-    public async Task ApplyOpeningBalanceAsync(
+    public async Task<StockLedgerEntry> ApplyAsync(
         Item item,
+        AssetUnit? unit,
+        StockAction action,
+        decimal deltaTotal,
+        decimal deltaAvailable,
+        string referenceType,
+        Guid referenceId,
         Guid departmentId,
-        decimal quantity,
-        string notes,
+        Guid? actorId = null,
+        IPAddress? clientIp = null,
+        string? notes = null,
         CancellationToken cancellationToken = default)
     {
-        if (quantity <= 0)
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentException.ThrowIfNullOrWhiteSpace(referenceType);
+        if (db.Entry(item).State == EntityState.Detached)
         {
-            throw new SeedException("An opening balance must be greater than zero.");
+            throw new InvalidOperationException("The item must be tracked by the ledger writer's DbContext.");
         }
 
-        var totalAfter = item.TotalQty + quantity;
-        var availableAfter = item.AvailableQty + quantity;
-        if (totalAfter < 0 || availableAfter < 0 || availableAfter > totalAfter)
+        if (unit is not null && (unit.ItemId != item.Id || unit.LabId != item.LabId))
         {
-            throw new SeedException($"Opening balance would violate stock bounds for item '{item.Sku}'.");
+            throw new DomainException("The asset unit must belong to the item being changed.");
         }
+
+        var totalAfter = item.TotalQty + deltaTotal;
+        var availableAfter = item.AvailableQty + deltaAvailable;
+        StockMath.ValidateStockBounds(totalAfter, availableAfter);
 
         var previousHash = await db.StockLedger
             .Where(entry => entry.ItemId == item.Id)
@@ -34,19 +46,21 @@ public sealed class LedgerWriter(AppDbContext db)
 
         var now = DateTime.UtcNow;
         var createdAt = new DateTime(now.Ticks - now.Ticks % 10, DateTimeKind.Utc);
-        var referenceId = Guid.CreateVersion7();
         var row = new StockLedgerEntry
         {
             LabId = item.LabId,
             DepartmentId = departmentId,
             ItemId = item.Id,
-            Action = StockAction.OpeningBalance,
-            DeltaTotal = quantity,
-            DeltaAvailable = quantity,
+            AssetUnitId = unit?.Id,
+            Action = action,
+            DeltaTotal = deltaTotal,
+            DeltaAvailable = deltaAvailable,
             TotalAfter = totalAfter,
             AvailableAfter = availableAfter,
-            ReferenceType = "Seed",
+            ReferenceType = referenceType,
             ReferenceId = referenceId,
+            ActorId = actorId,
+            ClientIp = clientIp,
             Notes = notes,
             CreatedAt = createdAt,
             PreviousHash = previousHash,
@@ -57,5 +71,6 @@ public sealed class LedgerWriter(AppDbContext db)
         item.TotalQty = totalAfter;
         item.AvailableQty = availableAfter;
         db.StockLedger.Add(row);
+        return row;
     }
 }

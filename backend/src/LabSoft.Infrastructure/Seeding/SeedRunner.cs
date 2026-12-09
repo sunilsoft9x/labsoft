@@ -4,6 +4,7 @@ using System.Net.Mail;
 using System.Text;
 using LabSoft.Domain;
 using LabSoft.Domain.Entities;
+using LabSoft.Infrastructure.Ledger;
 using LabSoft.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.VisualBasic.FileIO;
@@ -624,12 +625,23 @@ public sealed class SeedRunner(AppDbContext db, string allowedGoogleDomain)
                     LocationId = locations[seed.LocationCode].Id
                 };
                 db.Items.Add(item);
-                await ledgerWriter.ApplyOpeningBalanceAsync(
+                if (seed.Quantity <= 0)
+                {
+                    throw new SeedException("An opening balance must be greater than zero.");
+                }
+
+                var delta = StockMath.GoodsReceipt(seed.Quantity);
+                await ledgerWriter.ApplyAsync(
                     item,
+                    unit: null,
+                    StockAction.OpeningBalance,
+                    delta.Total,
+                    delta.Available,
+                    "Seed",
+                    Guid.CreateVersion7(),
                     departmentId,
-                    seed.Quantity,
-                    seed.Sku,
-                    cancellationToken);
+                    notes: seed.Sku,
+                    cancellationToken: cancellationToken);
             }
 
             if (seed.AssetTagPrefix is not null)

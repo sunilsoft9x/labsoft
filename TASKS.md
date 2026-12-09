@@ -40,7 +40,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   `StockMath` (Guide 4.4), `DueCalculator` honouring lab open/close time and working days (Spec 6.1), issue state machine (Spec 5.2).
   Done when: unit tests cover every formula row in Spec 5.3 and the worked examples in Spec 5.5; FsCheck property test runs random command sequences and the conservation invariant and `0 <= available <= total` always hold.
 
-- [ ] **T-07 LedgerWriter with per-item hash chain** · Tool: Copilot · Depends: T-04, T-06 · Risk: High
+- [x] **T-07 LedgerWriter with per-item hash chain** · Tool: Copilot · Depends: T-04, T-06 · Risk: High
   As in Guide 4.4 "LedgerWriter". Only this class changes item quantities.
   Done when: integration tests show each call writes one ledger row with correct before/after values and a valid hash chain; a negative-available attempt throws and rolls back.
 

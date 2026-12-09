@@ -48,6 +48,12 @@ public static class StockMath
     public static StockDelta TransferOut(decimal quantity) { Positive(quantity); return new(-quantity, -quantity); }
     public static StockDelta TransferIn(decimal quantity) { Positive(quantity); return new(quantity, quantity); }
 
+    public static void ValidateStockBounds(decimal total, decimal available)
+    {
+        if (total < 0 || available < 0 || available > total)
+            throw new DomainException("Stock must satisfy 0 <= available <= total.");
+    }
+
     private static void Positive(decimal quantity)
     {
         if (quantity <= 0) throw new DomainException("Quantity must be positive.");
