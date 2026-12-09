@@ -211,6 +211,13 @@ Scope follows the hierarchy. SuperAdmin acts university-wide. A Department Head 
 
 "View" means the Department Head can see that activity in every lab of the department but does not perform it. "Fallback" means they can approve when no Incharge of that lab is available; the approval records that it was a fallback.
 
+**Incharge absence and fallback (decided 2026-12-09):**
+
+- Absence is stored on the Incharge's lab role: `staff_lab_roles.absent_until timestamptz NULL` (added by a migration in T-10). An Incharge is *available* for a lab when the role is `LabIncharge`, the user is active, and `absent_until` is null or in the past. Absence expires on its own; nobody has to clear it.
+- Who can set or clear it: the Incharge for themselves, a Department Head of the lab's department, or a SuperAdmin, via `PUT /api/labs/{labId}/staff/{userId}/absence` with `{ "until": "<UTC instant>" | null }` (`until` must be in the future and at most 60 days ahead). Every change is written to `admin_audit_log`.
+- A Department Head's Fallback permission is *effective* for a lab only when that lab has no available Incharge at the moment of the action. The permission check (T-10) evaluates this at action time; the approving row records `is_fallback = true`.
+- `/api/me` (T-09) does not decide fallback. It returns, per lab, each permission key with a mode: `"full"`, `"view"` or `"fallback"`, taken from the role defaults and overrides. In T-09 only the role defaults of this matrix are needed (overrides arrive in T-10). The UI shows fallback actions only when the lab's `inchargeAvailable` flag (also returned per lab, computed from `absent_until`; until the column exists, treat every assigned Incharge as available) is false.
+
 "Grantable" means off by default and can be enabled by the Lab Incharge for a specific person in that lab. An Incharge cannot grant a permission they do not hold, and cannot grant `issue.days.approve`, `incident.approve` or `po.approve` to anyone below Incharge: approvals keep a separation of duties between the person who records an event and the person who approves it. The same person can never both report and approve the same incident.
 
 ## 3.3 Override storage
