@@ -6,11 +6,20 @@ secrets/*
 bin/
 obj/
 *.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
 TestResults/
-# Node
+# Node / Frontend / E2E
 node_modules/
 dist/
 coverage/
+npm-debug.log*
+frontend/.vite/
+playwright-report/
+test-results/
+blob-report/
 # OS / editors
 .DS_Store
 .vscode/*

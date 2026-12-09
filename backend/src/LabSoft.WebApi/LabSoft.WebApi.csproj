@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="..\LabSoft.Application\LabSoft.Application.csproj" />
+    <ProjectReference Include="..\LabSoft.Infrastructure\LabSoft.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

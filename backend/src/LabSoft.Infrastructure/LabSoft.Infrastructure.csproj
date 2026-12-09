@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\LabSoft.Application\LabSoft.Application.csproj" />
+    <ProjectReference Include="..\LabSoft.Domain\LabSoft.Domain.csproj" />
+  </ItemGroup>
+</Project>
