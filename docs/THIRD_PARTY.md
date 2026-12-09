@@ -12,6 +12,7 @@ Every external package and tool used by LabSoft must use an approved open-source
 | `FSharp.Core` | `5.0.2` | MIT | F# runtime library (transitive dependency of FsCheck) |
 | `Microsoft.AspNetCore.Mvc.Testing` | `10.0.14` | MIT | In-process `WebApplicationFactory` host for API tests |
 | `Microsoft.EntityFrameworkCore.Design` | `10.0.15` | MIT | EF Core migration design-time support |
+| `Microsoft.IdentityModel.Protocols.OpenIdConnect` | `8.19.2` | MIT | Google OpenID Connect discovery and ID-token validation |
 | `Microsoft.NET.Test.Sdk` | `17.14.1` | MIT | .NET test platform runner host |
 | `Npgsql.EntityFrameworkCore.PostgreSQL` | `10.0.4` | PostgreSQL | Entity Framework Core provider for PostgreSQL |
 | `Testcontainers.PostgreSql` | `4.17.0` | MIT | PostgreSQL 18 containers for integration tests |
