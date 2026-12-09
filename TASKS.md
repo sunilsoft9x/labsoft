@@ -48,13 +48,13 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   `TxRunner` (READ COMMITTED, retry on 40001/40P01 up to 3 times), `DbScopeMiddleware` (sets `app.lab_ids` transaction-locally from assignments incl. Department Head departments), `IdempotencyMiddleware`.
   Done when: tests show a repeated Idempotency-Key returns the same response and writes nothing new; pooled connections never carry a previous request's lab scope.
 
-- [ ] **T-09 Google sign-in, cookie session, /api/me** · Tool: Copilot · Depends: T-03
+- [x] **T-09 Google sign-in, cookie session, /api/me** · Tool: Copilot · Depends: T-03
   Guide 4.1 and 4.2: Google ID token validation (aud list, hd, email_verified, sub binding), cookie auth with PostgreSQL ticket store, antiforgery, rate limiting, `/api/me` returning labs and effective permissions.
   Done when: API tests with a test token issuer cover: wrong hd, unverified email, unknown user (403), sub mismatch (403), success sets an HttpOnly Secure cookie; no token is returned in the body.
 
 - [ ] **T-10 Permission service and LabGuard** · Tool: Copilot · Depends: T-09 · Risk: High
-  Role defaults from the matrix in Spec 3.2 (including Department Head "View" and "Fallback"), overrides (grant/deny), 60 s cache, `LabGuard.RequireAsync`.
-  Done when: a data-driven test asserts every cell of the Spec 3.2 matrix; revoking a role takes effect within 60 s.
+  Role defaults from the matrix in Spec 3.2 (including Department Head "View" and "Fallback"), overrides (grant/deny), 60 s cache, `LabGuard.RequireAsync`. Incharge absence per Spec 3.2 "Incharge absence and fallback": migration adding `staff_lab_roles.absent_until`, the absence endpoint, and action-time fallback evaluation.
+  Done when: a data-driven test asserts every cell of the Spec 3.2 matrix; revoking a role takes effect within 60 s. A Department Head can approve a Days loan only while the lab has no available Incharge, and the approval has `is_fallback = true`.
 
 - [ ] **T-11 Departments, labs, courses, settings APIs** · Tool: Copilot · Depends: T-10
   CRUD and archive for departments and labs, move lab to another department, courses and mappings, lab settings (Guide 4.7, 4.10).

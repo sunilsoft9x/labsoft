@@ -1,0 +1,17 @@
+@baseUrl = https://localhost:5001
+
+### Exchange a Google Identity Services ID token for a cookie
+POST {{baseUrl}}/api/auth/google
+Content-Type: application/json
+
+{ "idToken": "<google-id-token>" }
+
+### Fetch current identity and lab permissions using the session cookie
+GET {{baseUrl}}/api/me
+
+### Fetch a request token and antiforgery cookie
+GET {{baseUrl}}/api/antiforgery
+
+### Sign out using both cookies and the request token
+POST {{baseUrl}}/api/auth/logout
+X-CSRF-TOKEN: <request-token>

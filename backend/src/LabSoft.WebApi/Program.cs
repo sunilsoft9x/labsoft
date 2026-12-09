@@ -1,7 +1,14 @@
 using LabSoft.Infrastructure.Persistence;
 using LabSoft.Infrastructure.Seeding;
+using LabSoft.WebApi.Authentication;
 using LabSoft.WebApi.Middleware;
+using System.Security.Claims;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -22,21 +29,86 @@ if (seed)
     }
 }
 
-var connectionString = builder.Configuration.GetConnectionString("Db");
-if (migrate || seed || !string.IsNullOrWhiteSpace(connectionString))
-{
-    builder.Services.AddDbContext<AppDbContext>(options =>
-    {
-        var configuredConnectionString = connectionString
-            ?? throw new InvalidOperationException("ConnectionStrings:Db is required for database commands.");
+// Read the connection string lazily from the built configuration. Reading it here, before
+// Build(), misses configuration added later (WebApplicationFactory, key-per-file secrets).
+static string RequireConnectionString(IServiceProvider services) =>
+    services.GetRequiredService<IConfiguration>().GetConnectionString("Db")
+    ?? throw new InvalidOperationException("ConnectionStrings:Db is required.");
 
-        options.UseNpgsql(configuredConnectionString).UseSnakeCaseNamingConvention();
-    });
+{
+    builder.Services.AddDbContext<AppDbContext>((services, options) =>
+        options.UseNpgsql(RequireConnectionString(services)).UseSnakeCaseNamingConvention());
 
     if (!migrate && !seed)
     {
         builder.Services.AddScoped<TxRunner>();
-        builder.Services.AddAuthentication();
+        builder.Services.AddScoped<IMeService, MeService>();
+        builder.Services.AddScoped<IGoogleTokenValidator, GoogleTokenValidator>();
+        builder.Services.AddSingleton<IConfigurationManager<OpenIdConnectConfiguration>>(
+            new ConfigurationManager<OpenIdConnectConfiguration>(
+                "https://accounts.google.com/.well-known/openid-configuration",
+                new OpenIdConnectConfigurationRetriever()));
+        builder.Services.AddSingleton(sp => new PostgresTicketStore(
+            sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>()));
+        builder.Services.AddAuthentication("web").AddCookie("web", options =>
+        {
+            options.Cookie.Name = "__Host-labsoft";
+            options.Cookie.HttpOnly = true;
+            options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+            options.Cookie.SameSite = SameSiteMode.Lax;
+            options.ExpireTimeSpan = TimeSpan.FromHours(8);
+            options.SlidingExpiration = true;
+            options.Events.OnRedirectToLogin = context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return Task.CompletedTask;
+            };
+            options.Events.OnRedirectToAccessDenied = context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return Task.CompletedTask;
+            };
+            options.Events.OnValidatePrincipal = async context =>
+            {
+                var principal = context.Principal;
+                var validExpiry = context.Properties.Items.TryGetValue(PostgresTicketStore.AbsoluteExpiryKey, out var value)
+                    && DateTimeOffset.TryParse(value, out var expiry) && expiry > DateTimeOffset.UtcNow;
+                var validId = Guid.TryParse(principal?.FindFirstValue("sub"), out var id);
+                var kind = principal?.FindFirstValue("kind");
+                var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                var active = validId && kind switch
+                {
+                    "staff" => await db.StaffUsers.AsNoTracking().AnyAsync(u => u.Id == id && u.IsActive, context.HttpContext.RequestAborted),
+                    "student" => await db.Students.AsNoTracking().AnyAsync(s => s.Id == id && s.IsActive, context.HttpContext.RequestAborted),
+                    _ => false
+                };
+                if (!validExpiry || !active)
+                {
+                    context.RejectPrincipal();
+                    await context.HttpContext.SignOutAsync("web");
+                }
+            };
+        });
+        builder.Services.AddOptions<CookieAuthenticationOptions>("web")
+            .Configure<PostgresTicketStore>((options, store) => options.SessionStore = store);
+        builder.Services.AddAuthorization();
+        builder.Services.AddAntiforgery(options =>
+        {
+            options.HeaderName = "X-CSRF-TOKEN";
+            options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+        });
+        builder.Services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 10,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                }));
+        });
     }
 }
 
@@ -78,9 +150,13 @@ if (seed)
 
 app.MapGet("/health/live", () => Results.Ok(new { status = "ok" }));
 
-if (!migrate && !seed && !string.IsNullOrWhiteSpace(connectionString))
+if (!migrate && !seed)
 {
+    app.UseRouting();
+    app.UseRateLimiter();
     app.UseAuthentication();
+    app.UseAuthorization();
+    app.UseMiddleware<CsrfMiddleware>();
     app.UseWhen(
         context => !context.Request.Path.StartsWithSegments("/health"),
         branch =>
@@ -88,6 +164,7 @@ if (!migrate && !seed && !string.IsNullOrWhiteSpace(connectionString))
             branch.UseMiddleware<DbScopeMiddleware>();
             branch.UseMiddleware<IdempotencyMiddleware>();
         });
+    app.MapAuthEndpoints();
 }
 
 app.Run();
