@@ -630,13 +630,13 @@ public sealed class AuthenticationTests : IAsyncLifetime
     public async Task InventoryScan_ResolvesTypedCodesAndHidesForeignLabAndCosts()
     {
         var foreignLabId = Guid.CreateVersion7();
-        var foreignItemId = Guid.CreateVersion7();
+        var secondLabItemId = Guid.CreateVersion7();
         var almirahId = Guid.CreateVersion7();
         var shelfId = Guid.CreateVersion7();
         var boxId = Guid.CreateVersion7();
         var itemId = Guid.CreateVersion7();
         var assetId = Guid.CreateVersion7();
-        var foreignSku = $"FOREIGN-{Guid.CreateVersion7():N}";
+        var secondLabAssetId = Guid.CreateVersion7();
         const string boxCode = "T13-BOX-01";
 
         await using (var db = NewOwnerContext())
@@ -660,6 +660,12 @@ public sealed class AuthenticationTests : IAsyncLifetime
                 UserId = observerId,
                 LabId = labId,
                 Role = LabRole.LabInstructor
+            });
+            db.StaffLabRoles.Add(new StaffLabRole
+            {
+                UserId = staffId,
+                LabId = foreignLabId,
+                Role = LabRole.LabIncharge
             });
             db.StorageLocations.AddRange(
                 new StorageLocation
@@ -701,24 +707,34 @@ public sealed class AuthenticationTests : IAsyncLifetime
                 },
                 new Item
                 {
-                    Id = foreignItemId,
+                    Id = secondLabItemId,
                     LabId = foreignLabId,
-                    Sku = foreignSku,
-                    Name = "Foreign item",
+                    Sku = "T13-ITEM",
+                    Name = "Second lab item",
                     Category = "Test",
                     Kind = ItemKind.Returnable,
-                    Tracking = ItemTracking.Bulk,
+                    Tracking = ItemTracking.Serialised,
                     UnitCode = "pcs"
                 });
-            db.AssetUnits.Add(new AssetUnit
-            {
-                Id = assetId,
-                ItemId = itemId,
-                LabId = labId,
-                AssetTag = "T13-ASSET",
-                SerialNo = "SERIAL-13",
-                AcquisitionCost = 45.25m
-            });
+            db.AssetUnits.AddRange(
+                new AssetUnit
+                {
+                    Id = assetId,
+                    ItemId = itemId,
+                    LabId = labId,
+                    AssetTag = "T13-ASSET",
+                    SerialNo = "SERIAL-13",
+                    AcquisitionCost = 45.25m
+                },
+                new AssetUnit
+                {
+                    Id = secondLabAssetId,
+                    ItemId = secondLabItemId,
+                    LabId = foreignLabId,
+                    AssetTag = "T13-ASSET-B",
+                    SerialNo = "SERIAL-13-B",
+                    AcquisitionCost = 55.25m
+                });
             await db.SaveChangesAsync();
         }
 
@@ -728,29 +744,50 @@ public sealed class AuthenticationTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, (await Login(observer,
             IssueToken(email: "observer@chitkara.edu.in", subject: "observer-subject"))).StatusCode);
 
-        var itemScan = await incharge.GetFromJsonAsync<JsonElement>("/api/scan/LS1:I:T13-ITEM");
+        var itemScan = await incharge.GetFromJsonAsync<JsonElement>(
+            $"/api/labs/{labId}/scan/LS1:I:T13-ITEM");
         Assert.Equal("item", itemScan.GetProperty("type").GetString());
+        Assert.Equal(itemId, itemScan.GetProperty("item").GetProperty("id").GetGuid());
         Assert.Equal("T13-ITEM", itemScan.GetProperty("item").GetProperty("sku").GetString());
         Assert.Equal(25.5m, itemScan.GetProperty("item").GetProperty("averageUnitCost").GetDecimal());
 
-        var assetScan = await incharge.GetFromJsonAsync<JsonElement>("/api/scan/LS1:A:T13-ASSET");
+        var secondLabItemScan = await incharge.GetFromJsonAsync<JsonElement>(
+            $"/api/labs/{foreignLabId}/scan/LS1:I:T13-ITEM");
+        Assert.Equal("item", secondLabItemScan.GetProperty("type").GetString());
+        Assert.Equal(secondLabItemId, secondLabItemScan.GetProperty("item").GetProperty("id").GetGuid());
+
+        var assetScan = await incharge.GetFromJsonAsync<JsonElement>(
+            $"/api/labs/{labId}/scan/LS1:A:T13-ASSET");
         Assert.Equal("asset", assetScan.GetProperty("type").GetString());
         Assert.Equal("T13-ASSET", assetScan.GetProperty("assetUnit").GetProperty("assetTag").GetString());
 
-        var locationScan = await incharge.GetFromJsonAsync<JsonElement>($"/api/scan/LS1:L:{boxCode}");
+        var assetFromWrongLab = await incharge.GetAsync(
+            $"/api/labs/{labId}/scan/LS1:A:T13-ASSET-B");
+        Assert.Equal(HttpStatusCode.NotFound, assetFromWrongLab.StatusCode);
+        var secondLabAssetScan = await incharge.GetFromJsonAsync<JsonElement>(
+            $"/api/labs/{foreignLabId}/scan/LS1:A:T13-ASSET-B");
+        Assert.Equal("asset", secondLabAssetScan.GetProperty("type").GetString());
+        Assert.Equal("T13-ASSET-B", secondLabAssetScan.GetProperty("assetUnit").GetProperty("assetTag").GetString());
+
+        var locationScan = await incharge.GetFromJsonAsync<JsonElement>(
+            $"/api/labs/{labId}/scan/LS1:L:{boxCode}");
         Assert.Equal("location", locationScan.GetProperty("type").GetString());
         Assert.Equal("Box", locationScan.GetProperty("location").GetProperty("level").GetString());
 
-        var studentScan = await incharge.GetFromJsonAsync<JsonElement>("/api/scan/2110999999");
+        var studentScan = await incharge.GetFromJsonAsync<JsonElement>(
+            $"/api/labs/{labId}/scan/2110999999");
         Assert.Equal("student", studentScan.GetProperty("type").GetString());
         Assert.Equal("2110999999", studentScan.GetProperty("student").GetProperty("rollNo").GetString());
 
-        var foreignScan = await incharge.GetAsync($"/api/scan/LS1:I:{foreignSku}");
-        Assert.Equal(HttpStatusCode.NotFound, foreignScan.StatusCode);
+        var unauthorizedLabScan = await observer.GetAsync(
+            $"/api/labs/{foreignLabId}/scan/LS1:I:T13-ITEM");
+        Assert.Equal(HttpStatusCode.NotFound, unauthorizedLabScan.StatusCode);
 
-        var hiddenCost = await observer.GetFromJsonAsync<JsonElement>("/api/scan/LS1:I:T13-ITEM");
+        var hiddenCost = await observer.GetFromJsonAsync<JsonElement>(
+            $"/api/labs/{labId}/scan/LS1:I:T13-ITEM");
         Assert.False(hiddenCost.GetProperty("item").TryGetProperty("averageUnitCost", out _));
-        var hiddenAssetCost = await observer.GetFromJsonAsync<JsonElement>("/api/scan/LS1:A:T13-ASSET");
+        var hiddenAssetCost = await observer.GetFromJsonAsync<JsonElement>(
+            $"/api/labs/{labId}/scan/LS1:A:T13-ASSET");
         Assert.False(hiddenAssetCost.GetProperty("assetUnit").TryGetProperty("acquisitionCost", out _));
 
         var itemList = await observer.GetFromJsonAsync<JsonElement>($"/api/labs/{labId}/items");
@@ -877,7 +914,7 @@ public sealed class AuthenticationTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var document = await response.Content.ReadFromJsonAsync<JsonElement>();
         var paths = document.GetProperty("paths");
-        Assert.True(paths.TryGetProperty("/api/scan/{code}", out _));
+        Assert.True(paths.TryGetProperty("/api/labs/{labId}/scan/{code}", out _));
         Assert.True(paths.TryGetProperty("/api/labs/{labId}/items", out _));
         Assert.True(paths.TryGetProperty("/api/labs/{labId}/locations", out _));
     }

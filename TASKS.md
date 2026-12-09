@@ -65,7 +65,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Done when: tests cover import add/update/deactivate; lookup requires staff and is rate-limited; students can change only phone and notification preferences.
 
 - [x] **T-13 Items, storage locations, scan endpoint** · Tool: Copilot · Depends: T-10
-  Items CRUD (cost hidden without `cost.view`), almirah/shelf/box tree, `GET /api/scan/{code}` resolving `LS1:I:`, `LS1:A:`, `LS1:L:` and roll numbers / ID-card values (Spec 4.3).
+  Items CRUD (cost hidden without `cost.view`), almirah/shelf/box tree, `GET /api/labs/{labId}/scan/{code}` resolving lab-scoped `LS1:I:`, `LS1:A:`, `LS1:L:` codes and roll numbers / ID-card values (Spec 4.3).
   Done when: each code type resolves to the right typed result; an item from another lab is not found.
 
 - [ ] **T-14 StockService: issue (Hourly basket)** · Tool: Copilot · Depends: T-07, T-08, T-10, T-12, T-13 · Risk: High

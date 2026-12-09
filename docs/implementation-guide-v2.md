@@ -846,11 +846,11 @@ Note: `ExecuteSql` in `Enqueue` runs immediately on the open transaction, so it 
 | POST | /api/auth/logout | Any |  | 204 |
 | POST | /api/auth/mobile/google, /refresh | Staff | { idToken } / { refreshToken } | 200 tokens |
 | GET | /api/me | Any |  | Me (labs, effective permissions) |
-| GET | /api/scan/{code} | Staff | LS1 code or roll no | Student \| Item \| AssetUnit \| Location |
+| GET | /api/labs/{labId}/scan/{code} | Staff who can read the lab (otherwise 404) | LS1 code or roll no | Student \| Item \| AssetUnit \| Location |
 | GET | /api/students/lookup?roll= | Staff, rate-limited |  | Student summary + holds + open issues |
 | GET / PATCH | /api/students/me | Student | { phone, notifyPrefs } | Profile |
 | GET | /api/students/me/issues | Student | ?status= | Own issues |
-| GET | /api/labs/{labId}/items | Any staff in lab | ?search=&locationId=&courseId= | Items (cost only with CostView) |
+| GET | /api/labs/{labId}/items | Any staff in lab | ?search=&locationId= | Items (cost only with CostView) |
 | POST / PUT | /api/labs/{labId}/items[/{id}] | ItemsEdit | Item | 201 / 200 |
 | GET / POST | /api/labs/{labId}/locations | read: staff; write: ItemsEdit | Location | Tree |
 | GET | /api/locations/{code}/manifest | Staff |  | Children + items + expected qty |
@@ -921,7 +921,7 @@ Route guards use `/api/me` (labs and effective permissions) only to hide UI. The
 
 ## 5.2 Counter screen behaviour (/desk)
 
-1. Focus starts in one scan field. A USB scanner acts as a keyboard ending in Enter. Input is sent to `GET /api/scan/{code}`; a 10-digit number resolves as a student.
+1. Focus starts in one scan field. A USB scanner acts as a keyboard ending in Enter. Input is sent to `GET /api/labs/{labId}/scan/{code}`; a 10-digit number resolves as a student after the caller is confirmed to have access to that lab.
 2. After a student resolves, the panel shows name, programme, photo if available, active holds (red, blocks issue), and open issues with due times.
 3. Each following scan adds an item to the basket. Serialised items add the specific asset; bulk items add with quantity 1, editable. Fractional quantities are allowed only when the unit allows them.
 4. Issue type defaults to Hourly with the lab default duration; Days opens the request form (purpose, guide email, days).

@@ -148,19 +148,19 @@ Content-Type: application/json
   "openTime": "09:00:00", "closeTime": "17:00:00", "workingDays": [1, 2, 3, 4, 5, 6] }
 
 ### Scan an item label
-GET {{baseUrl}}/api/scan/LS1:I:{{itemSku}}
+GET {{baseUrl}}/api/labs/{{labId}}/scan/LS1:I:{{itemSku}}
 
 ### Scan a serialised asset label
-GET {{baseUrl}}/api/scan/LS1:A:{{assetTag}}
+GET {{baseUrl}}/api/labs/{{labId}}/scan/LS1:A:{{assetTag}}
 
 ### Scan a storage location label
-GET {{baseUrl}}/api/scan/LS1:L:{{locationCode}}
+GET {{baseUrl}}/api/labs/{{labId}}/scan/LS1:L:{{locationCode}}
 
 ### Scan a student ID-card barcode value or typed roll number
-GET {{baseUrl}}/api/scan/2110999999
+GET {{baseUrl}}/api/labs/{{labId}}/scan/2110999999
 
 ### Scan a non-visible item (returns 404)
-GET {{baseUrl}}/api/scan/LS1:I:FOREIGN-SKU
+GET {{baseUrl}}/api/labs/{{labId}}/scan/LS1:I:FOREIGN-SKU
 
 ### List items
 GET {{baseUrl}}/api/labs/{{labId}}/items?search=adapter

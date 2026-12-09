@@ -105,12 +105,11 @@ public static class InventoryEndpoints
     {
         var routes = app.MapGroup("/api").RequireAuthorization();
 
-        routes.MapGet("/scan/{code}", ScanAsync)
+        routes.MapGet("/labs/{labId:guid}/scan/{code}", ScanAsync)
             .WithName("ScanCode")
             .WithSummary("Resolve an inventory label, asset label, storage label, or student ID")
-            .WithDescription("Resolves LS1:I, LS1:A and LS1:L codes, or a 10-digit student roll number.")
+            .WithDescription("Resolves codes only in the specified readable lab, or resolves a 10-digit student roll number.")
             .Produces<ScanResult>()
-            .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound);
 
         routes.MapGet("/labs/{labId:guid}/items", ListItemsAsync)
@@ -165,15 +164,16 @@ public static class InventoryEndpoints
     }
 
     private static async Task<IResult> ScanAsync(
+        Guid labId,
         string code,
         ICurrentUser currentUser,
         IPermissionService permissions,
         AppDbContext db,
         CancellationToken cancellationToken)
     {
-        if (!await IsStaffAsync(currentUser, db, cancellationToken))
+        if (!await CanReadLabAsync(labId, currentUser, permissions, db, cancellationToken))
         {
-            return TypedResults.Forbid();
+            return TypedResults.NotFound();
         }
 
         if (code.StartsWith("LS1:I:", StringComparison.Ordinal))
@@ -184,24 +184,17 @@ public static class InventoryEndpoints
                 return TypedResults.NotFound();
             }
 
-            var matches = await db.Items.AsNoTracking()
-                .Where(item => item.Sku == sku && item.IsActive)
-                .OrderBy(item => item.Id)
-                .Take(2)
-                .ToListAsync(cancellationToken);
-            if (matches.Count != 1)
-            {
-                return TypedResults.NotFound();
-            }
-
-            var item = matches[0];
-            if (!await CanReadLabAsync(item.LabId, currentUser, permissions, db, cancellationToken))
+            var item = await db.Items.AsNoTracking()
+                .SingleOrDefaultAsync(
+                    record => record.LabId == labId && record.Sku == sku && record.IsActive,
+                    cancellationToken);
+            if (item is null)
             {
                 return TypedResults.NotFound();
             }
 
             var canViewCost = await permissions.HasAsync(
-                currentUser.UserId, item.LabId, Perm.CostView, cancellationToken);
+                currentUser.UserId, labId, Perm.CostView, cancellationToken);
             return TypedResults.Ok<ScanResult>(new ItemScanResult(ItemDto(item, canViewCost)));
         }
 
@@ -216,17 +209,19 @@ public static class InventoryEndpoints
             var match = await (
                 from asset in db.AssetUnits.AsNoTracking()
                 join item in db.Items.AsNoTracking() on asset.ItemId equals item.Id
-                where asset.AssetTag == assetTag && item.IsActive
+                where asset.AssetTag == assetTag &&
+                    asset.LabId == labId &&
+                    item.LabId == labId &&
+                    item.IsActive
                 select new { Asset = asset, Item = item })
                 .SingleOrDefaultAsync(cancellationToken);
-            if (match is null ||
-                !await CanReadLabAsync(match.Asset.LabId, currentUser, permissions, db, cancellationToken))
+            if (match is null)
             {
                 return TypedResults.NotFound();
             }
 
             var canViewCost = await permissions.HasAsync(
-                currentUser.UserId, match.Asset.LabId, Perm.CostView, cancellationToken);
+                currentUser.UserId, labId, Perm.CostView, cancellationToken);
             return TypedResults.Ok<ScanResult>(new AssetScanResult(new AssetUnitResponse(
                 match.Asset.Id,
                 match.Asset.ItemId,
@@ -249,16 +244,17 @@ public static class InventoryEndpoints
 
             var location = await db.StorageLocations.AsNoTracking()
                 .SingleOrDefaultAsync(
-                    record => record.Code == locationCode && record.IsActive,
+                    record => record.LabId == labId &&
+                        record.Code == locationCode &&
+                        record.IsActive,
                     cancellationToken);
-            if (location is null ||
-                !await CanReadLabAsync(location.LabId, currentUser, permissions, db, cancellationToken))
+            if (location is null)
             {
                 return TypedResults.NotFound();
             }
 
             var locations = await db.StorageLocations.AsNoTracking()
-                .Where(record => record.LabId == location.LabId && record.IsActive)
+                .Where(record => record.LabId == labId && record.IsActive)
                 .OrderBy(record => record.Code)
                 .ToListAsync(cancellationToken);
             var rootLocations = BuildLocationTree(locations, null);
@@ -581,7 +577,7 @@ public static class InventoryEndpoints
         }
 
         return TypedResults.Created(
-            $"/api/scan/LS1:L:{Uri.EscapeDataString(location.Code)}",
+            $"/api/labs/{labId}/scan/LS1:L:{Uri.EscapeDataString(location.Code)}",
             new StorageLocationResponse(
                 location.Id, location.LabId, location.Level.ToString(), location.ParentId,
                 location.Code, location.Description, []));

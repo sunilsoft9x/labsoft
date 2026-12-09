@@ -299,7 +299,7 @@ LS1:A:<asset_tag>  serialised asset      e.g. LS1:A:DSO-TEK-0007
 LS1:L:<loc_code>   almirah/shelf/box     e.g. LS1:L:IOT01-ALM01-SHF02-BOX04
 ```
 
-A single endpoint `GET /api/scan/{code}` resolves any of these, plus a bare roll number, to a typed result. Labels are 50 x 25 mm thermal or A4 multi-up sheets with QR, Code-128 and human-readable text, produced as PDF.
+`GET /api/labs/{labId}/scan/{code}` resolves these labels within a lab the caller can read; callers without access receive 404. Item SKU and location-code lookups are scoped to that lab and return 404 when no match exists. Asset tags are resolved only when the asset belongs to that lab. A bare 10-digit roll number (including an ID-card barcode that encodes the roll number) resolves to a student after lab access is established. Results are typed as Student, Item, AssetUnit or Location. Labels are 50 x 25 mm thermal or A4 multi-up sheets with QR, Code-128 and human-readable text, produced as PDF.
 
 ## 4.4 Ledger integrity
 
