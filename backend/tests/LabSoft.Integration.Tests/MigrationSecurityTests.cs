@@ -1,5 +1,7 @@
 using LabSoft.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
@@ -137,11 +139,40 @@ public sealed class MigrationSecurityTests
             "SELECT set_config('app.lab_ids', @lab_id, false)",
             ("lab_id", labAId.ToString()));
 
+        var visibleAssignedItems = await ExecuteScalarAsync<long>(
+            connection,
+            "SELECT count(*) FROM items WHERE lab_id = @lab_id",
+            ("lab_id", labAId));
+        Assert.Equal(1, visibleAssignedItems);
+
         var visibleForeignItems = await ExecuteScalarAsync<long>(
             connection,
             "SELECT count(*) FROM items WHERE lab_id = @lab_id",
             ("lab_id", labBId));
         Assert.Equal(0, visibleForeignItems);
+
+        await ExecuteAsync(
+            connection,
+            """
+            INSERT INTO items (id, lab_id, sku, name, category, kind, tracking, unit_code)
+            VALUES (@item_id, @lab_id, 'SKU-A-INSERT', 'Inserted Item A', 'Test', 'Consumable', 'Bulk', 'pcs')
+            """,
+            ("item_id", Guid.CreateVersion7()),
+            ("lab_id", labAId));
+
+        await AssertPostgresFailureAsync(
+            connection,
+            """
+            INSERT INTO items (id, lab_id, sku, name, category, kind, tracking, unit_code)
+            VALUES (@item_id, @lab_id, 'SKU-B-INSERT', 'Inserted Item B', 'Test', 'Consumable', 'Bulk', 'pcs')
+            """,
+            "42501",
+            ("item_id", Guid.CreateVersion7()),
+            ("lab_id", labBId));
+
+        await ExecuteAsync(connection, "RESET ROLE");
+        await using var rollbackDb = new AppDbContext(options);
+        await rollbackDb.Database.GetService<IMigrator>().MigrateAsync("0");
     }
 
     private static async Task ExecuteAsync(
