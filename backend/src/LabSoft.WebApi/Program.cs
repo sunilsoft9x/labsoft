@@ -119,6 +119,11 @@ static string RequireConnectionString(IServiceProvider services) =>
 
 var app = builder.Build();
 
+if (!migrate && !seed)
+{
+    app.ValidateDiscoveryUrl();
+}
+
 if (migrate)
 {
     await using var scope = app.Services.CreateAsyncScope();

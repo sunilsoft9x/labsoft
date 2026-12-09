@@ -10,7 +10,6 @@ public static class DevIdentityProvider
 
     public static IServiceCollection AddGoogleOidcConfiguration(this IServiceCollection services)
     {
-        services.AddHostedService<StartupValidationService>();
         services.AddSingleton<IConfigurationManager<OpenIdConnectConfiguration>>(sp =>
         {
             var configuration = sp.GetRequiredService<IConfiguration>();
@@ -53,16 +52,9 @@ public static class DevIdentityProvider
         return configured;
     }
 
-    private sealed class StartupValidationService(
-        IConfiguration configuration,
-        IHostEnvironment environment) : IHostedService
-    {
-        public Task StartAsync(CancellationToken cancellationToken)
-        {
-            _ = ResolveDiscoveryUrl(configuration, environment);
-            return Task.CompletedTask;
-        }
-
-        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-    }
+    /// <summary>
+    /// Fails fast at startup (before the host starts) if the discovery override is not allowed here.
+    /// </summary>
+    public static void ValidateDiscoveryUrl(this WebApplication app) =>
+        _ = ResolveDiscoveryUrl(app.Configuration, app.Environment);
 }
