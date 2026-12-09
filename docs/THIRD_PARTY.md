@@ -28,3 +28,10 @@ Every external package and tool used by LabSoft must use an approved open-source
 | `vitest` | `3.2.7` | MIT | Frontend unit/component test runner |
 | `jsdom` | `26.1.0` | MIT | DOM environment for Vitest |
 | `@testing-library/react` | `16.3.3` | MIT | React component testing utilities |
+
+## Dev & Container Images (pinned in `compose.dev.yaml`)
+
+| Image | Tag | Licence | Purpose |
+| --- | --- | --- | --- |
+| `postgres` | `18.7-bookworm` | PostgreSQL | Local development PostgreSQL 18 database |
+| `axllent/mailpit` | `v1.34.1` | MIT | Local development SMTP capture server and web UI |

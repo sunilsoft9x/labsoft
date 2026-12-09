@@ -18,7 +18,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Create the layout in Guide 2: `backend/` solution with Domain, Application, Infrastructure, WebApi projects and three test projects; `frontend/` (Vite React TS); `mobile/` (empty placeholder); `nginx/`, `ops/`, `scripts/`, `e2e/`. Add `Directory.Packages.props` (central package management, .NET 10), `.editorconfig`, `.gitignore`, `docs/THIRD_PARTY.md`.
   Done when: `dotnet build backend/LabSoft.sln -warnaserror` and `npm --prefix frontend run build` both succeed; empty test projects run.
 
-- [ ] **T-02 Dev environment and CI** · Tool: Antigravity · Depends: T-01
+- [x] **T-02 Dev environment and CI** · Tool: Antigravity · Depends: T-01
   `compose.dev.yaml` with `postgres:18` and Mailpit; `scripts/dev-up.sh`, `scripts/test.sh`. GitHub Actions workflow: build backend with warnings as errors, run all .NET tests (Docker available on the runner for Testcontainers), build and test frontend.
   Done when: CI is green on a pull request; `./scripts/dev-up.sh` starts Postgres and Mailpit locally.
 
