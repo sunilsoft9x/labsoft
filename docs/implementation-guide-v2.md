@@ -764,7 +764,7 @@ public static class StockMath
 
 ### LedgerWriter
 
-`LedgerWriter.Apply(item, unit, action, dTotal, dAvail, refType, refId)` updates `item.TotalQty` and `item.AvailableQty`, throws if either would break `0 <= available <= total`, and adds a `stock_ledger` row with `total_after`, `available_after`, actor, client IP and `notes`. The hash chain is **per item**: `prev_hash` is the `row_hash` of the item's previous ledger row (read while the item row is locked, so the chain is serialised without a global lock), and `row_hash = SHA-256(prev_hash || canonical JSON of the row)`. The first row of an item uses 32 zero bytes.
+`LedgerWriter.Apply(item, unit, action, dTotal, dAvail, refType, refId)` updates `item.TotalQty` and `item.AvailableQty`, throws if either would break `0 <= available <= total`, and adds a `stock_ledger` row with `total_after`, `available_after`, actor, client IP and `notes`. The hash chain is **per item**: `prev_hash` is the `row_hash` of the item's previous ledger row (read while the item row is locked, so the chain is serialised without a global lock), and `row_hash = SHA-256(prev_hash || canonical JSON of the row)`. The first row of an item uses 32 zero bytes. `LedgerHash.Compute(prevHash, row)` is the shared implementation for seed, stock mutations and verification; its fixed-order JSON omits `seq`, `prev_hash` (already prepended), and `row_hash`, writes decimals as invariant `F3` strings, Guids in lowercase `D` format, enums by name, nulls explicitly, and `created_at` as UTC with six fractional digits.
 
 ## 4.5 Days loans: request, approve, hand over
 

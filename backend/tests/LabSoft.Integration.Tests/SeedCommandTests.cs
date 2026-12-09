@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text;
 using LabSoft.Domain;
+using LabSoft.Domain.Entities;
 using LabSoft.Infrastructure.Persistence;
 using LabSoft.Infrastructure.Seeding;
 using Microsoft.EntityFrameworkCore;
@@ -99,6 +101,65 @@ public sealed class SeedCommandTests
 
             Assert.Equal(item.TotalQty - item.AvailableQty, openIssueQuantity + reportedIncidentQuantity);
         }
+
+        var sampleItem = await db.Items.SingleAsync(item => item.Sku == "IOT01-DSO-TBS1102");
+        var sampleDepartmentId = await db.Labs
+            .Where(lab => lab.Id == sampleItem.LabId)
+            .Select(lab => lab.DepartmentId)
+            .SingleAsync();
+        await new LedgerWriter(db).ApplyOpeningBalanceAsync(
+            sampleItem,
+            sampleDepartmentId,
+            0.125m,
+            "Chain verification");
+        await db.SaveChangesAsync();
+
+        await using var freshLedgerDb = CreateDbContext(postgres.GetConnectionString());
+        var persistedLedger = await freshLedgerDb.StockLedger
+            .AsNoTracking()
+            .OrderBy(entry => entry.ItemId)
+            .ThenBy(entry => entry.Sequence)
+            .ToListAsync();
+        var itemLedgerGroups = persistedLedger.GroupBy(entry => entry.ItemId).ToList();
+        Assert.Equal(5, persistedLedger.Count);
+        Assert.Contains(itemLedgerGroups, itemLedger => itemLedger.Count() == 2);
+        foreach (var itemLedger in itemLedgerGroups)
+        {
+            var previousHash = new byte[32];
+            foreach (var entry in itemLedger)
+            {
+                Assert.Equal(previousHash, entry.PreviousHash);
+                Assert.Equal(LedgerHash.Compute(entry.PreviousHash, entry), entry.RowHash);
+                Assert.Equal(0, entry.CreatedAt.Ticks % 10);
+                previousHash = entry.RowHash;
+            }
+        }
+    }
+
+    [Fact]
+    public void LedgerHash_UsesStableCanonicalJson()
+    {
+        var previousHash = Enumerable.Range(0, 32).Select(value => (byte)value).ToArray();
+        var row = new StockLedgerEntry
+        {
+            LabId = Guid.Parse("00112233-4455-6677-8899-AABBCCDDEEFF"),
+            DepartmentId = Guid.Parse("10112233-4455-6677-8899-AABBCCDDEEFF"),
+            ItemId = Guid.Parse("20112233-4455-6677-8899-AABBCCDDEEFF"),
+            Action = StockAction.OpeningBalance,
+            DeltaTotal = 1.2m,
+            DeltaAvailable = 0.015m,
+            TotalAfter = 1.2m,
+            AvailableAfter = 0.015m,
+            ReferenceType = "Seed",
+            ReferenceId = Guid.Parse("30112233-4455-6677-8899-AABBCCDDEEFF"),
+            CreatedAt = new DateTime(2026, 12, 9, 16, 19, 49, DateTimeKind.Utc).AddTicks(1_234_560)
+        };
+        const string canonicalJson =
+            "{\"lab_id\":\"00112233-4455-6677-8899-aabbccddeeff\",\"department_id\":\"10112233-4455-6677-8899-aabbccddeeff\",\"item_id\":\"20112233-4455-6677-8899-aabbccddeeff\",\"asset_unit_id\":null,\"action\":\"OpeningBalance\",\"delta_total\":\"1.200\",\"delta_available\":\"0.015\",\"total_after\":\"1.200\",\"available_after\":\"0.015\",\"ref_type\":\"Seed\",\"ref_id\":\"30112233-4455-6677-8899-aabbccddeeff\",\"actor_id\":null,\"client_ip\":null,\"notes\":null,\"created_at\":\"2026-12-09T16:19:49.123456Z\"}";
+        var canonicalBytes = Encoding.UTF8.GetBytes(canonicalJson);
+        var expectedHashInput = previousHash.Concat(canonicalBytes).ToArray();
+
+        Assert.Equal(SHA256.HashData(expectedHashInput), LedgerHash.Compute(previousHash, row));
     }
 
     [Fact]
