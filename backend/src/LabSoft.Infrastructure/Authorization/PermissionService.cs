@@ -26,9 +26,12 @@ public sealed class PermissionService(AppDbContext db, PermissionCache cache) : 
             throw new ArgumentOutOfRangeException(nameof(perm), perm, "Unknown permission.");
         }
 
+        var departmentId = await db.Labs.AsNoTracking().Where(lab => lab.Id == labId)
+            .Select(lab => (Guid?)lab.DepartmentId).SingleOrDefaultAsync(cancellationToken);
         var permissions = await cache.GetAsync(
             userId,
             labId,
+            departmentId,
             () => LoadAsync(userId, labId, cancellationToken));
         var mode = permissions[perm];
         if (mode == PermissionMode.Full)

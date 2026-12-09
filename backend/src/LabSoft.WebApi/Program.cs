@@ -5,6 +5,7 @@ using LabSoft.Infrastructure.Seeding;
 using LabSoft.WebApi.Authorization;
 using LabSoft.WebApi.Authentication;
 using LabSoft.WebApi.Middleware;
+using LabSoft.WebApi.Organization;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
@@ -178,6 +179,7 @@ if (!migrate && !seed)
     app.MapAuthEndpoints();
     app.MapPermissionEndpoints();
     app.MapIssueApprovalEndpoints();
+    app.MapOrganizationEndpoints();
 }
 
 app.Run();
