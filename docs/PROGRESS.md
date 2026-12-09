@@ -9,3 +9,4 @@
 | 2026-12-09 | T-04 | Copilot | Addressed PR review: default/future grants, reversible RLS cleanup, secret-provisioned app password guidance, and scoped item insert coverage |
 | 2026-12-09 | T-05 | Copilot | Added idempotent dev and guarded production seed commands, transactional CSV import, opening-balance ledger entries, and PostgreSQL 18 integration coverage |
 | 2026-12-09 | T-05 | Copilot | Added reproducible canonical ledger hashes with microsecond timestamps and verified stored per-item chains |
+| 2026-12-09 | T-06 | Copilot | Added pure stock arithmetic, working-hours due dates and extensions, issue lifecycle, and FsCheck conservation tests |

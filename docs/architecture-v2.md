@@ -376,6 +376,16 @@ Hangfire (PostgreSQL storage) runs scheduled jobs inside the API container. All 
 
 Overdue thresholds respect lab working hours: an hourly issue due after closing time becomes due at closing time, and Days loans falling on a non-working day roll to the next working day.
 
+**Due-date rules (decided 2026-12-09; these are what `DueCalculator` implements):**
+
+1. All calendar arithmetic is done in lab local time (Asia/Kolkata, no daylight saving) and the result is stored in UTC. Settings come from the lab's `lab_settings` row, falling back to the global row (`lab_id IS NULL`). `open_time < close_time` is enforced by the schema, so no lab is open across midnight. Public holidays are not modelled in v1 (only `working_days`).
+2. **Counter must be open for any hand-over.** An Hourly issue, or the hand-over of an approved Days issue, is allowed only when the local date is in `working_days` and `open_time <= local time < close_time`. Otherwise the calculator returns a `LabClosed` result and the API answers 409 `lab_closed`. (Approving a Days request is allowed at any time; only the hand-over is gated.)
+3. **Hourly:** `due = min(issued_at + minutes, close_time on the same local date)`, where `minutes` defaults to `hourly_default_min`. Because issuing requires `local time < close_time`, `due_at > issued_at` always holds, and an Hourly loan never crosses midnight or lands before opening.
+4. **Hourly extension:** `new due = min(current due + requested minutes, close_time on the same local date)`; total extension per issue is capped at `hourly_max_extension_min`. An extension that would add nothing (already at closing time) is rejected with 409 `extension_not_possible`.
+5. **Days:** take the local date of hand-over plus `days` calendar days (`days_default` unless given, `1 <= days <= days_max`); if that date is not a working day, move forward to the next working day; the due time is `close_time` on that date. Since `days >= 1`, `due_at > issued_at` always holds.
+6. **Days extension** (approved by Incharge): same rule applied from the current due date, and the total loan length from hand-over may not exceed `days_max` calendar days before rolling.
+7. Changing lab settings never changes the `due_at` of issues already handed over.
+
 ## 6.2 Email transport
 
 - Google Workspace SMTP relay (`smtp-relay.gmail.com:587`, STARTTLS), authorised by the server's static public IP. No mailbox password is stored.
