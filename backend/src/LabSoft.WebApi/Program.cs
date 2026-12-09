@@ -1,5 +1,8 @@
+using LabSoft.Application.Authorization;
+using LabSoft.Infrastructure.Authorization;
 using LabSoft.Infrastructure.Persistence;
 using LabSoft.Infrastructure.Seeding;
+using LabSoft.WebApi.Authorization;
 using LabSoft.WebApi.Authentication;
 using LabSoft.WebApi.Middleware;
 using System.Security.Claims;
@@ -43,6 +46,11 @@ static string RequireConnectionString(IServiceProvider services) =>
     {
         builder.Services.AddScoped<TxRunner>();
         builder.Services.AddScoped<IMeService, MeService>();
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddScoped<ICurrentUser, CurrentUser>();
+        builder.Services.AddSingleton<PermissionCache>();
+        builder.Services.AddScoped<IPermissionService, PermissionService>();
+        builder.Services.AddScoped<LabGuard>();
         builder.Services.AddScoped<IGoogleTokenValidator, GoogleTokenValidator>();
         builder.Services.AddGoogleOidcConfiguration();
         builder.Services.AddSingleton(sp => new PostgresTicketStore(
@@ -149,6 +157,7 @@ app.MapGet("/health/live", () => Results.Ok(new { status = "ok" }));
 
 if (!migrate && !seed)
 {
+    app.UseMiddleware<LabAuthorizationExceptionMiddleware>();
     app.UseRouting();
     app.UseRateLimiter();
     app.UseAuthentication();
@@ -162,6 +171,8 @@ if (!migrate && !seed)
             branch.UseMiddleware<IdempotencyMiddleware>();
         });
     app.MapAuthEndpoints();
+    app.MapPermissionEndpoints();
+    app.MapIssueApprovalEndpoints();
 }
 
 app.Run();

@@ -427,6 +427,12 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("identification_method");
 
+                    b.Property<bool>("IsFallback")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_fallback");
+
                     b.Property<string>("IssueType")
                         .IsRequired()
                         .HasColumnType("text")
@@ -1351,6 +1357,10 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("LabId")
                         .HasColumnType("uuid")
                         .HasColumnName("lab_id");
+
+                    b.Property<DateTime?>("AbsentUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("absent_until");
 
                     b.Property<string>("Role")
                         .IsRequired()

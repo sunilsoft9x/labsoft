@@ -157,6 +157,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 "ck_staff_lab_roles_role", "role IN ('LabIncharge','LabInstructor','LabAttendant')"));
             e.HasKey(x => new { x.UserId, x.LabId });
             e.Property(x => x.Role).HasConversion<string>();
+            e.Property(x => x.AbsentUntil);
             ConfigureCascade<StaffLabRole, StaffUser, Guid>(e, x => x.UserId);
             ConfigureCascade<StaffLabRole, Lab, Guid>(e, x => x.LabId);
         });
@@ -360,6 +361,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.IssueType).HasConversion<string>();
             e.Property(x => x.Status).HasConversion<string>();
             e.Property(x => x.IdentificationMethod).HasConversion<string>();
+            e.Property(x => x.IsFallback).HasDefaultValue(false);
             e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
             e.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
             ConfigureNoAction<Issue, Lab, Guid>(e, x => x.LabId);

@@ -90,6 +90,7 @@ public sealed class StaffLabRole
     public Guid UserId { get; set; }
     public Guid LabId { get; set; }
     public LabRole Role { get; set; }
+    public DateTime? AbsentUntil { get; set; }
 }
 
 public sealed class StaffPermissionOverride
@@ -228,6 +229,7 @@ public sealed class Issue
     public IdentificationMethod? IdentificationMethod { get; set; }
     public Guid? RequestedBy { get; set; }
     public Guid? ApprovedBy { get; set; }
+    public bool IsFallback { get; set; }
     public Guid? IssuedBy { get; set; }
     public DateTime? RequestedAt { get; set; }
     public DateTime? ApprovedAt { get; set; }
