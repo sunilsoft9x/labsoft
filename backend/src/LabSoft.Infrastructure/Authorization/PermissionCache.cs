@@ -6,14 +6,15 @@ namespace LabSoft.Infrastructure.Authorization;
 public sealed class PermissionCache
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(60);
-    private readonly ConcurrentDictionary<(Guid UserId, Guid LabId), CacheEntry> entries = new();
+    private readonly ConcurrentDictionary<(Guid UserId, Guid LabId, Guid? DepartmentId), CacheEntry> entries = new();
 
     public async Task<IReadOnlyDictionary<Perm, PermissionMode>> GetAsync(
         Guid userId,
         Guid labId,
+        Guid? departmentId,
         Func<Task<IReadOnlyDictionary<Perm, PermissionMode>>> loadAsync)
     {
-        var key = (userId, labId);
+        var key = (userId, labId, departmentId);
         var now = DateTimeOffset.UtcNow;
         if (entries.TryGetValue(key, out var cached) && cached.ExpiresAt > now)
         {

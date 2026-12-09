@@ -15,3 +15,130 @@ GET {{baseUrl}}/api/antiforgery
 ### Sign out using both cookies and the request token
 POST {{baseUrl}}/api/auth/logout
 X-CSRF-TOKEN: <request-token>
+
+### Organisation requests use the session cookie, CSRF token and a unique key
+@departmentId = 00000000-0000-0000-0000-000000000001
+@otherDepartmentId = 00000000-0000-0000-0000-000000000002
+@labId = 00000000-0000-0000-0000-000000000003
+@courseId = 00000000-0000-0000-0000-000000000004
+@userId = 00000000-0000-0000-0000-000000000005
+@csrf = <request-token>
+
+### List departments
+GET {{baseUrl}}/api/departments
+
+### Get a department
+GET {{baseUrl}}/api/departments/{{departmentId}}
+
+### Create a department
+POST {{baseUrl}}/api/departments
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: department-create-1
+Content-Type: application/json
+
+{ "code": "DEPT", "name": "Department", "hodEmail": null, "writeoffEscalationValue": null }
+
+### Update a department
+PUT {{baseUrl}}/api/departments/{{departmentId}}
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: department-update-1
+Content-Type: application/json
+
+{ "code": "DEPT", "name": "Department", "hodEmail": null, "writeoffEscalationValue": null }
+
+### Archive a department
+POST {{baseUrl}}/api/departments/{{departmentId}}/archive
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: department-archive-1
+
+### Appoint a department head
+PUT {{baseUrl}}/api/departments/{{departmentId}}/heads/{{userId}}
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: department-head-1
+
+### List labs
+GET {{baseUrl}}/api/departments/{{departmentId}}/labs
+
+### Get a lab
+GET {{baseUrl}}/api/departments/{{departmentId}}/labs/{{labId}}
+
+### Create a lab
+POST {{baseUrl}}/api/departments/{{departmentId}}/labs
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: lab-create-1
+Content-Type: application/json
+
+{ "code": "LAB-1", "shortCode": "L1", "name": "Lab", "description": null, "location": "Building 1" }
+
+### Update a lab
+PUT {{baseUrl}}/api/departments/{{departmentId}}/labs/{{labId}}
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: lab-update-1
+Content-Type: application/json
+
+{ "code": "LAB-1", "shortCode": "L1", "name": "Lab", "description": null, "location": "Building 1" }
+
+### Move a lab
+POST {{baseUrl}}/api/labs/{{labId}}/move-to/{{otherDepartmentId}}
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: lab-move-1
+
+### Archive an empty lab
+POST {{baseUrl}}/api/labs/{{labId}}/archive
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: lab-archive-1
+
+### List courses
+GET {{baseUrl}}/api/departments/{{departmentId}}/courses
+
+### Get a course
+GET {{baseUrl}}/api/departments/{{departmentId}}/courses/{{courseId}}
+
+### Create a course
+POST {{baseUrl}}/api/departments/{{departmentId}}/courses
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: course-create-1
+Content-Type: application/json
+
+{ "courseCode": "COURSE-1", "courseName": "Course", "vertical": "Engineering" }
+
+### Update a course
+PUT {{baseUrl}}/api/departments/{{departmentId}}/courses/{{courseId}}
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: course-update-1
+Content-Type: application/json
+
+{ "courseCode": "COURSE-1", "courseName": "Course", "vertical": "Engineering" }
+
+### Deactivate a course
+POST {{baseUrl}}/api/departments/{{departmentId}}/courses/{{courseId}}/deactivate
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: course-deactivate-1
+
+### List lab course mappings
+GET {{baseUrl}}/api/labs/{{labId}}/courses
+
+### Add or update a mapping
+PUT {{baseUrl}}/api/labs/{{labId}}/courses/{{courseId}}
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: mapping-put-1
+Content-Type: application/json
+
+{ "isPrimary": true }
+
+### Remove a mapping
+DELETE {{baseUrl}}/api/labs/{{labId}}/courses/{{courseId}}
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: mapping-delete-1
+
+### Read effective settings
+GET {{baseUrl}}/api/labs/{{labId}}/settings
+
+### Set lab-specific settings
+PUT {{baseUrl}}/api/labs/{{labId}}/settings
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: settings-put-1
+Content-Type: application/json
+
+{ "hourlyDefaultMin": 120, "hourlyMaxExtensionMin": 60, "daysDefault": 7, "daysMax": 60,
+  "openTime": "09:00:00", "closeTime": "17:00:00", "workingDays": [1, 2, 3, 4, 5, 6] }

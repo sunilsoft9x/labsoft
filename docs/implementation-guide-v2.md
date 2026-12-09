@@ -872,15 +872,22 @@ Note: `ExecuteSql` in `Enqueue` runs immediately on the open transaction, so it 
 | POST | /api/departments/{id}/archive | DepartmentsManage |  | 200 (409 while it has active labs) |
 | PUT | /api/departments/{id}/heads/{userId} | DepartmentsManage |  | 200 |
 | POST / PUT | /api/departments/{deptId}/labs[/{labId}] | LabsManage (SuperAdmin or Dept Head of that department) | Lab | 201 / 200 |
+| GET | /api/departments/{departmentId}/labs[/{labId}] | Staff with access to lab | ?includeArchived=true | List / Lab |
+| GET / POST / PUT | /api/departments/{departmentId}/courses[/{courseId}] | Read: staff; write: SuperAdmin or course department Head | Course | List / 201 / 200 |
+| POST | /api/departments/{departmentId}/courses/{courseId}/deactivate | SuperAdmin or course department Head |  | 200 |
+| GET / PUT / DELETE | /api/labs/{labId}/courses[/{courseId}] | Read: lab staff; write: SuperAdmin or lab department Head | { isPrimary } for PUT | List / 200 / 204 |
 | POST | /api/labs/{labId}/move-to/{deptId} | SuperAdmin |  | 200 (history keeps the old department_id) |
 | POST | /api/admin/backup-status | Backup host token | { destination, ok, sizeBytes, error? } | 204 |
 | POST | /api/labs/{labId}/archive | LabsManage | { disposal: transfer \| writeoff, targetLabId? } | 200 (409 if open issues or incidents) |
 | POST | /api/labs/{labId}/merge-into/{targetLabId} | LabsManage |  | 200 (transfers stock and locations, archives source) |
 | POST | /api/transfers | Incharge of both labs or SuperAdmin | { fromItemId, toLabId, qty \| assetUnitId, reason } | 201 |
 | PUT | /api/labs/{labId}/settings | SettingsEdit | Settings | 200 |
+| GET | /api/labs/{labId}/settings | Staff with access to lab |  | Lab settings, or global defaults |
 | PUT | /api/labs/{labId}/staff/{userId} | StaffManage | { role, overrides } | 200 |
 
 Errors use RFC 9457 ProblemDetails. Domain rule violations return 409 or 422 with a message suitable for the counter screen. All mutating requests from the web client carry the `X-CSRF-TOKEN` header and an `Idempotency-Key`.
+
+In T-11, lab archive is limited to empty labs as specified in Spec 3.2; stock disposal and transfers are implemented in T-25. Conflict titles include `open_issues`, `open_incidents`, `stock_remaining` and `open_purchase_orders`.
 
 # 5. Frontend Implementation Blueprint (React 19 + TypeScript)
 

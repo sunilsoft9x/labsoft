@@ -56,7 +56,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Role defaults from the matrix in Spec 3.2 (including Department Head "View" and "Fallback"), overrides (grant/deny), 60 s cache, `LabGuard.RequireAsync`. Incharge absence per Spec 3.2 "Incharge absence and fallback": migration adding `staff_lab_roles.absent_until`, the absence endpoint, and action-time fallback evaluation.
   Done when: a data-driven test asserts every cell of the Spec 3.2 matrix; revoking a role takes effect within 60 s. A Department Head can approve a Days loan only while the lab has no available Incharge, and the approval has `is_fallback = true`.
 
-- [ ] **T-11 Departments, labs, courses, settings APIs** · Tool: Copilot · Depends: T-10
+- [x] **T-11 Departments, labs, courses, settings APIs** · Tool: Copilot · Depends: T-10
   CRUD and archive for departments and labs, move lab to another department, courses and mappings, lab settings (Guide 4.7, 4.10).
   Done when: archiving a department with active labs returns 409; a Department Head can create a lab only in their own department; moving a lab keeps old issues and ledger rows under the old `department_id`.
 
@@ -115,8 +115,8 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Done when: unapproved PO cannot be received; partial receipts work; average cost matches a hand-computed example.
 
 - [ ] **T-25 Inter-lab transfers, lab archive and merge** · Tool: Copilot · Depends: T-11, T-07 · Risk: High
-  Guide 4.7.
-  Done when: archive refuses with open issues; transfer writes matching TransferOut/TransferIn rows; archived lab still appears in historical reports.
+  Guide 4.7 and Spec 3.2 "Lab archive and shelf write-off" (shelf write-off, emptying a lab before archive).
+  Done when: archive refuses with open issues; a shelf write-off keeps 0 <= available <= total and marks serialised units WrittenOff; transfer writes matching TransferOut/TransferIn rows; archived lab still appears in historical reports.
 
 - [ ] **T-26 Holds and reminder jobs** · Tool: Copilot · Depends: T-16, T-22
   Hourly pre-due/overdue, Days advance/overdue with escalation (project guide, Incharge day 3, Department Head day 7), automatic holds and clearing, schedules in Asia/Kolkata.

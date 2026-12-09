@@ -5,7 +5,9 @@ using System.Security.Cryptography;
 using LabSoft.Domain;
 using LabSoft.Domain.Entities;
 using LabSoft.Infrastructure.Persistence;
+using LabSoft.Infrastructure.Ledger;
 using LabSoft.WebApi.Authentication;
+using LabSoft.WebApi.Organization;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -34,6 +36,10 @@ public sealed class AuthenticationTests : IAsyncLifetime
     private readonly Guid departmentId = Guid.CreateVersion7();
     private readonly Guid studentId = Guid.CreateVersion7();
     private readonly Guid issueId = Guid.CreateVersion7();
+    private readonly Guid otherDepartmentId = Guid.CreateVersion7();
+    private readonly Guid otherHeadId = Guid.CreateVersion7();
+    private readonly Guid adminId = Guid.CreateVersion7();
+    private readonly Guid courseId = Guid.CreateVersion7();
     private WebApplicationFactory<Program> factory = null!;
     private string ownerConnection = null!;
 
@@ -47,14 +53,20 @@ public sealed class AuthenticationTests : IAsyncLifetime
         {
             await db.Database.MigrateAsync();
             await db.Database.ExecuteSqlRawAsync("ALTER ROLE labsoft_app WITH PASSWORD 'labsoft_test_password'");
-            db.Departments.Add(new Department { Id = departmentId, Code = "TEST", Name = "Test" });
+            db.Departments.AddRange(new Department { Id = departmentId, Code = "TEST", Name = "Test" },
+                new Department { Id = otherDepartmentId, Code = "OTHER", Name = "Other" });
             db.Labs.Add(new Lab { Id = labId, DepartmentId = departmentId, Code = "TEST-LAB", ShortCode = "T", Name = "Test lab", Location = "Test" });
             db.StaffUsers.AddRange(
                 new StaffUser { Id = staffId, Email = "staff@chitkara.edu.in", FullName = "Staff" },
                 new StaffUser { Id = headId, Email = "head@chitkara.edu.in", FullName = "Head" },
-                new StaffUser { Id = observerId, Email = "observer@chitkara.edu.in", FullName = "Observer" });
+                new StaffUser { Id = observerId, Email = "observer@chitkara.edu.in", FullName = "Observer" },
+                new StaffUser { Id = otherHeadId, Email = "other-head@chitkara.edu.in", FullName = "Other Head" },
+                new StaffUser { Id = adminId, Email = "admin@chitkara.edu.in", FullName = "Admin", IsSuperAdmin = true });
             db.StaffLabRoles.Add(new StaffLabRole { UserId = staffId, LabId = labId, Role = LabRole.LabIncharge });
             db.StaffDepartmentRoles.Add(new StaffDepartmentRole { UserId = headId, DepartmentId = departmentId, Role = DepartmentRole.DepartmentHead });
+            db.StaffDepartmentRoles.Add(new StaffDepartmentRole { UserId = otherHeadId, DepartmentId = otherDepartmentId, Role = DepartmentRole.DepartmentHead });
+            db.Courses.Add(new Course { Id = courseId, DepartmentId = otherDepartmentId, CourseCode = "OTHER-1", CourseName = "Other course", Vertical = "Test" });
+            db.LabSettings.Add(new LabSettings());
             db.Students.Add(new Student
             {
                 Id = studentId,
@@ -236,6 +248,283 @@ public sealed class AuthenticationTests : IAsyncLifetime
             (await Login(observer, IssueToken(email: "observer@chitkara.edu.in", subject: "observer-subject"))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,
             (await SetAbsenceAsync(observer, "observer-set-absence", absentUntil)).StatusCode);
+    }
+
+    [Fact]
+    public async Task DepartmentArchiveAndLabCreation_RespectDepartmentOwnership()
+    {
+        using var head = CreateClient();
+        using var admin = CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await Login(head, IssueToken(email: "head@chitkara.edu.in", subject: "head"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Login(admin, IssueToken(email: "admin@chitkara.edu.in", subject: "admin"))).StatusCode);
+        var lab = new LabRequest("NEW-LAB", "NEW", "New lab", null, "Room");
+        Assert.Equal(HttpStatusCode.Forbidden, (await Mutate(head, HttpMethod.Post, $"/api/departments/{otherDepartmentId}/labs", lab)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await Mutate(head, HttpMethod.Post, $"/api/departments/{departmentId}/labs", lab)).StatusCode);
+        var archive = await Mutate(admin, HttpMethod.Post, $"/api/departments/{departmentId}/archive");
+        Assert.Equal(HttpStatusCode.Conflict, archive.StatusCode);
+        Assert.Contains("active_labs", await archive.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Departments_AdminCreatesUpdatesAppointsHeadAndArchivesEmptyDepartment()
+    {
+        using var admin = CreateClient();
+        using var head = CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await Login(admin, IssueToken(email: "admin@chitkara.edu.in", subject: "admin"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Login(head, IssueToken(email: "head@chitkara.edu.in", subject: "head"))).StatusCode);
+        var department = new DepartmentRequest("NEW", "New department", null, null);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Mutate(head, HttpMethod.Post, "/api/departments", department)).StatusCode);
+        var created = await Mutate(admin, HttpMethod.Post, "/api/departments", department);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var createdDepartment = await created.Content.ReadFromJsonAsync<DepartmentResponse>();
+        Assert.NotNull(createdDepartment);
+        var path = $"/api/departments/{createdDepartment.Id}";
+        Assert.Equal(HttpStatusCode.OK, (await Mutate(admin, HttpMethod.Put, path, department with { Name = "Updated" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Mutate(admin, HttpMethod.Put, $"{path}/heads/{headId}")).StatusCode);
+        await using (var db = NewOwnerContext())
+        {
+            Assert.True(await db.StaffDepartmentRoles.AnyAsync(x => x.UserId == headId && x.DepartmentId == createdDepartment.Id));
+            Assert.True(await db.AdminAuditLog.AnyAsync(x => x.EntityId == headId && x.Action == "DepartmentHeadAppointed"));
+        }
+        Assert.Equal(HttpStatusCode.OK, (await Mutate(admin, HttpMethod.Post, $"{path}/archive")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Mappings_UseLabDepartmentAuthorizationAndAllowOnlyOnePrimaryActiveCourse()
+    {
+        using var labHead = CreateClient();
+        using var courseHead = CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await Login(labHead, IssueToken(email: "head@chitkara.edu.in", subject: "head"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Login(courseHead, IssueToken(email: "other-head@chitkara.edu.in", subject: "other"))).StatusCode);
+        var path = $"/api/labs/{labId}/courses/{courseId}";
+        Assert.Equal(HttpStatusCode.Forbidden, (await Mutate(courseHead, HttpMethod.Put, path, new MappingRequest(true))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Mutate(labHead, HttpMethod.Put, path, new MappingRequest(true))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Mutate(courseHead, HttpMethod.Delete, path)).StatusCode);
+
+        var secondId = Guid.CreateVersion7();
+        await using (var db = NewOwnerContext())
+        {
+            db.Courses.Add(new Course
+            {
+                Id = secondId,
+                DepartmentId = departmentId,
+                CourseCode = "SECOND",
+                CourseName = "Second",
+                Vertical = "Test"
+            });
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await Mutate(labHead, HttpMethod.Put, $"/api/labs/{labId}/courses/{secondId}", new MappingRequest(true))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Mutate(courseHead, HttpMethod.Post,
+            $"/api/departments/{otherDepartmentId}/courses/{courseId}/deactivate")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Mutate(labHead, HttpMethod.Put, path, new MappingRequest(false))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Mutate(labHead, HttpMethod.Delete, path)).StatusCode);
+
+        var thirdId = Guid.CreateVersion7();
+        await using (var db = NewOwnerContext())
+        {
+            db.Courses.Add(new Course { Id = thirdId, DepartmentId = departmentId, CourseCode = "THIRD",
+                CourseName = "Third", Vertical = "Test" });
+            await db.SaveChangesAsync();
+        }
+        var results = await Task.WhenAll(
+            Mutate(labHead, HttpMethod.Put, $"/api/labs/{labId}/courses/{secondId}", new MappingRequest(true)),
+            Mutate(labHead, HttpMethod.Put, $"/api/labs/{labId}/courses/{thirdId}", new MappingRequest(true)));
+        Assert.Single(results, response => response.StatusCode == HttpStatusCode.OK);
+        Assert.Single(results, response => response.StatusCode == HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task LabMove_RequiresAdminAndPreservesHistoryMappingsAndAudits()
+    {
+        var itemId = Guid.CreateVersion7();
+        var locationId = Guid.CreateVersion7();
+        await using (var db = NewOwnerContext())
+        {
+            db.Units.Add(new Unit { Code = "pcs", Label = "Pieces" });
+            db.LabCourseMappings.Add(new LabCourseMapping { LabId = labId, CourseId = courseId });
+            db.StaffLabRoles.Add(new StaffLabRole { LabId = labId, UserId = headId, Role = LabRole.LabInstructor });
+            db.StorageLocations.Add(new StorageLocation
+            {
+                Id = locationId,
+                LabId = labId,
+                Level = StorageLocationLevel.Almirah,
+                Code = "LOCATION"
+            });
+            var item = new Item
+            {
+                Id = itemId,
+                LabId = labId,
+                Sku = "ITEM",
+                Name = "Item",
+                Category = "Test",
+                Kind = ItemKind.Returnable,
+                Tracking = ItemTracking.Bulk,
+                UnitCode = "pcs"
+            };
+            db.Items.Add(item);
+            await db.SaveChangesAsync();
+            await new LedgerWriter(db).ApplyAsync(item, null, StockAction.OpeningBalance, 1, 1,
+                "Test", itemId, departmentId);
+            await db.SaveChangesAsync();
+        }
+        using var head = CreateClient();
+        using var admin = CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await Login(head, IssueToken(email: "head@chitkara.edu.in", subject: "head"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Login(admin, IssueToken(email: "admin@chitkara.edu.in", subject: "admin"))).StatusCode);
+        var settings = new SettingsRequest(120, 60, 7, 60, new TimeOnly(9, 0), new TimeOnly(17, 0), [1, 2, 3, 4, 5]);
+        Assert.Equal(HttpStatusCode.OK, (await Mutate(head, HttpMethod.Put, $"/api/labs/{labId}/settings", settings)).StatusCode);
+        var path = $"/api/labs/{labId}/move-to/{otherDepartmentId}";
+        Assert.Equal(HttpStatusCode.Forbidden, (await Mutate(head, HttpMethod.Post, path)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Mutate(admin, HttpMethod.Post, path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Mutate(head, HttpMethod.Put, $"/api/labs/{labId}/settings", settings)).StatusCode);
+        await using var verify = NewOwnerContext();
+        Assert.Equal(otherDepartmentId, (await verify.Labs.SingleAsync(x => x.Id == labId)).DepartmentId);
+        Assert.Equal(departmentId, (await verify.Issues.SingleAsync(x => x.Id == issueId)).DepartmentId);
+        Assert.Equal(departmentId, (await verify.StockLedger.SingleAsync(x => x.ItemId == itemId)).DepartmentId);
+        Assert.True(await verify.LabCourseMappings.AnyAsync(x => x.LabId == labId && x.CourseId == courseId));
+        Assert.True(await verify.StorageLocations.AnyAsync(x => x.Id == locationId && x.LabId == labId));
+        Assert.True(await verify.StaffLabRoles.AnyAsync(x => x.LabId == labId && x.UserId == headId));
+        var audit = await verify.AdminAuditLog.SingleAsync(x => x.EntityId == labId && x.Action == "LabMoved");
+        Assert.Equal(adminId, audit.ActorId);
+        Assert.Equal(departmentId, audit.Before!.RootElement.GetProperty("departmentId").GetGuid());
+        Assert.Equal(otherDepartmentId, audit.After!.RootElement.GetProperty("departmentId").GetGuid());
+    }
+
+    [Fact]
+    public async Task LabArchive_RequiresNoOpenIssuesIncidentsStockOrAssets()
+    {
+        using var head = CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await Login(head, IssueToken(email: "head@chitkara.edu.in", subject: "head"))).StatusCode);
+        using var otherHead = CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await Login(otherHead, IssueToken(email: "other-head@chitkara.edu.in", subject: "other"))).StatusCode);
+        var path = $"/api/labs/{labId}/archive";
+        Assert.Equal(HttpStatusCode.Forbidden, (await Mutate(otherHead, HttpMethod.Post, path)).StatusCode);
+        async Task AssertConflict(string reason)
+        {
+            var response = await Mutate(head, HttpMethod.Post, path);
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Contains(reason, await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+        await AssertConflict("open_issues");
+        var itemId = Guid.CreateVersion7();
+        var lineId = Guid.CreateVersion7();
+        var incidentId = Guid.CreateVersion7();
+        var assetId = Guid.CreateVersion7();
+        await using (var db = NewOwnerContext())
+        {
+            await db.Issues.Where(x => x.Id == issueId).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, IssueStatus.Rejected));
+            db.Units.Add(new Unit { Code = "pcs", Label = "Pieces" });
+            var item = new Item
+            {
+                Id = itemId,
+                LabId = labId,
+                Sku = "ITEM",
+                Name = "Item",
+                Category = "Test",
+                Kind = ItemKind.Returnable,
+                Tracking = ItemTracking.Bulk,
+                UnitCode = "pcs"
+            };
+            db.Items.Add(item);
+            await db.SaveChangesAsync();
+            await new LedgerWriter(db).ApplyAsync(item, null, StockAction.OpeningBalance, 1, 1, "Test", itemId, departmentId);
+            db.IssueLines.Add(new IssueLine { Id = lineId, IssueId = issueId, LabId = labId, ItemId = itemId, QuantityIssued = 1 });
+            db.Incidents.Add(new Incident
+            {
+                Id = incidentId,
+                LabId = labId,
+                IssueLineId = lineId,
+                Type = IncidentType.Damaged,
+                Quantity = 1,
+                Notes = "test",
+                ReportedBy = staffId
+            });
+            await db.SaveChangesAsync();
+        }
+        await AssertConflict("open_incidents");
+        await using (var db = NewOwnerContext())
+            await db.Incidents.Where(x => x.Id == incidentId).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, IncidentStatus.Recovered));
+        await AssertConflict("stock_remaining");
+        await using (var db = NewOwnerContext())
+        {
+            var item = await db.Items.SingleAsync(x => x.Id == itemId);
+            await new LedgerWriter(db).ApplyAsync(item, null, StockAction.StocktakeAdjustment, -1, -1, "Test", itemId, departmentId);
+            db.AssetUnits.Add(new AssetUnit { Id = assetId, ItemId = itemId, LabId = labId, AssetTag = "TEST-ASSET" });
+            await db.SaveChangesAsync();
+        }
+        await AssertConflict("stock_remaining");
+        await using (var db = NewOwnerContext())
+            await db.AssetUnits.Where(x => x.Id == assetId).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, AssetUnitStatus.WrittenOff));
+        var poId = Guid.CreateVersion7();
+        await using (var db = NewOwnerContext())
+        {
+            db.PurchaseOrders.Add(new PurchaseOrder
+            {
+                Id = poId,
+                LabId = labId,
+                PoNumber = "PO-1",
+                VendorName = "Vendor",
+                Status = PurchaseOrderStatus.Draft,
+                RequestedBy = staffId
+            });
+            await db.SaveChangesAsync();
+        }
+        await AssertConflict("open_purchase_orders");
+        await using (var db = NewOwnerContext())
+            await db.PurchaseOrders.Where(x => x.Id == poId).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, PurchaseOrderStatus.Cancelled));
+        Assert.Equal(HttpStatusCode.OK, (await Mutate(head, HttpMethod.Post, path)).StatusCode);
+        await using var verify = NewOwnerContext();
+        Assert.Equal(LabStatus.Archived, (await verify.Labs.SingleAsync(x => x.Id == labId)).Status);
+        Assert.False(await verify.StaffLabRoles.AnyAsync(x => x.LabId == labId));
+        Assert.True(await verify.AdminAuditLog.AnyAsync(x => x.Action == "LabAssignmentEnded" && x.EntityId == staffId));
+    }
+
+    [Fact]
+    public async Task CoursesAndSettings_EnforceOwnershipAndValidateOverrides()
+    {
+        using var head = CreateClient();
+        using var incharge = CreateClient();
+        using var otherHead = CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await Login(head, IssueToken(email: "head@chitkara.edu.in", subject: "head"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Login(incharge, IssueToken(email: "staff@chitkara.edu.in", subject: "incharge"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Login(otherHead, IssueToken(email: "other-head@chitkara.edu.in", subject: "other"))).StatusCode);
+        var course = new CourseRequest("MY-COURSE", "My course", "Test");
+        Assert.Equal(HttpStatusCode.Forbidden, (await Mutate(head, HttpMethod.Post,
+            $"/api/departments/{otherDepartmentId}/courses", course)).StatusCode);
+        var created = await Mutate(head, HttpMethod.Post, $"/api/departments/{departmentId}/courses", course);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var createdCourse = await created.Content.ReadFromJsonAsync<CourseResponse>();
+        Assert.NotNull(createdCourse);
+        var coursePath = $"/api/departments/{departmentId}/courses/{createdCourse.Id}";
+        Assert.Equal(HttpStatusCode.Forbidden, (await Mutate(otherHead, HttpMethod.Put, coursePath, course)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Mutate(head, HttpMethod.Put, coursePath, course with { CourseName = "Updated" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Mutate(head, HttpMethod.Post, $"{coursePath}/deactivate")).StatusCode);
+        await using (var db = NewOwnerContext())
+            Assert.False((await db.Courses.SingleAsync(x => x.Id == createdCourse.Id)).IsActive);
+
+        var settings = await incharge.GetFromJsonAsync<SettingsResponse>($"/api/labs/{labId}/settings");
+        Assert.NotNull(settings);
+        Assert.Null(settings.LabId);
+        var request = new SettingsRequest(120, 60, 7, 60, new TimeOnly(9, 0), new TimeOnly(17, 0), [1, 2, 3, 4, 5]);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Mutate(otherHead, HttpMethod.Put, $"/api/labs/{labId}/settings", request)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Mutate(incharge, HttpMethod.Put,
+            $"/api/labs/{labId}/settings", request with { DaysDefault = 61 })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Mutate(incharge, HttpMethod.Put, $"/api/labs/{labId}/settings", request)).StatusCode);
+        settings = await incharge.GetFromJsonAsync<SettingsResponse>($"/api/labs/{labId}/settings");
+        Assert.Equal(labId, settings!.LabId);
+        Assert.Equal(60, settings.DaysMax);
+    }
+
+    private static async Task<HttpResponseMessage> Mutate(HttpClient client, HttpMethod method, string path, object? body = null)
+    {
+        var antiforgery = await client.GetFromJsonAsync<AntiforgeryResponse>("/api/antiforgery");
+        using var request = new HttpRequestMessage(method, path);
+        if (body is not null) request.Content = JsonContent.Create(body);
+        request.Headers.Add("X-CSRF-TOKEN", antiforgery!.RequestToken);
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        return await client.SendAsync(request);
     }
 
     private HttpClient CreateClient() => factory.CreateClient(new WebApplicationFactoryClientOptions
