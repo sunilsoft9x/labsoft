@@ -7,6 +7,9 @@ Every external package and tool used by LabSoft must use an approved open-source
 | Package | Version | Licence | Purpose |
 | --- | --- | --- | --- |
 | `EFCore.NamingConventions` | `10.0.1` | MIT | PostgreSQL snake_case naming conventions for EF Core |
+| `FsCheck` | `3.3.2` | BSD-3-Clause | Property-based test engine (transitive dependency of `FsCheck.Xunit`) |
+| `FsCheck.Xunit` | `3.3.2` | BSD-3-Clause | Property-based domain tests using FsCheck |
+| `FSharp.Core` | `5.0.2` | MIT | F# runtime library (transitive dependency of FsCheck) |
 | `Microsoft.AspNetCore.Mvc.Testing` | `10.0.14` | MIT | In-process `WebApplicationFactory` host for API tests |
 | `Microsoft.EntityFrameworkCore.Design` | `10.0.15` | MIT | EF Core migration design-time support |
 | `Microsoft.NET.Test.Sdk` | `17.14.1` | MIT | .NET test platform runner host |

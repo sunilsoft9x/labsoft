@@ -36,7 +36,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
 
 ## Phase 1: Counter MVP
 
-- [ ] **T-06 StockMath and due-date calculator (pure domain)** · Tool: Copilot · Depends: T-03 · Risk: High
+- [x] **T-06 StockMath and due-date calculator (pure domain)** · Tool: Copilot · Depends: T-03 · Risk: High
   `StockMath` (Guide 4.4), `DueCalculator` honouring lab open/close time and working days (Spec 6.1), issue state machine (Spec 5.2).
   Done when: unit tests cover every formula row in Spec 5.3 and the worked examples in Spec 5.5; FsCheck property test runs random command sequences and the conservation invariant and `0 <= available <= total` always hold.
 
