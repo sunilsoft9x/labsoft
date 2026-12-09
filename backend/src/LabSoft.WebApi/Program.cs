@@ -29,16 +29,15 @@ if (seed)
     }
 }
 
-var connectionString = builder.Configuration.GetConnectionString("Db");
-if (migrate || seed || !string.IsNullOrWhiteSpace(connectionString))
-{
-    builder.Services.AddDbContext<AppDbContext>(options =>
-    {
-        var configuredConnectionString = connectionString
-            ?? throw new InvalidOperationException("ConnectionStrings:Db is required for database commands.");
+// Read the connection string lazily from the built configuration. Reading it here, before
+// Build(), misses configuration added later (WebApplicationFactory, key-per-file secrets).
+static string RequireConnectionString(IServiceProvider services) =>
+    services.GetRequiredService<IConfiguration>().GetConnectionString("Db")
+    ?? throw new InvalidOperationException("ConnectionStrings:Db is required.");
 
-        options.UseNpgsql(configuredConnectionString).UseSnakeCaseNamingConvention();
-    });
+{
+    builder.Services.AddDbContext<AppDbContext>((services, options) =>
+        options.UseNpgsql(RequireConnectionString(services)).UseSnakeCaseNamingConvention());
 
     if (!migrate && !seed)
     {
@@ -50,7 +49,7 @@ if (migrate || seed || !string.IsNullOrWhiteSpace(connectionString))
                 "https://accounts.google.com/.well-known/openid-configuration",
                 new OpenIdConnectConfigurationRetriever()));
         builder.Services.AddSingleton(sp => new PostgresTicketStore(
-            connectionString!, sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>()));
+            RequireConnectionString(sp), sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>()));
         builder.Services.AddAuthentication("web").AddCookie("web", options =>
         {
             options.Cookie.Name = "__Host-labsoft";
@@ -151,7 +150,7 @@ if (seed)
 
 app.MapGet("/health/live", () => Results.Ok(new { status = "ok" }));
 
-if (!migrate && !seed && !string.IsNullOrWhiteSpace(connectionString))
+if (!migrate && !seed)
 {
     app.UseRouting();
     app.UseRateLimiter();
