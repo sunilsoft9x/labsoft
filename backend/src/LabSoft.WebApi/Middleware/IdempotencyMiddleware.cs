@@ -77,7 +77,7 @@ public sealed class IdempotencyMiddleware(RequestDelegate next)
         }
 
         var responseBytes = responseBody.ToArray();
-        if (context.Response.StatusCode < StatusCodes.Status500InternalServerError)
+        if (context.Response.StatusCode is >= StatusCodes.Status200OK and < StatusCodes.Status300MultipleChoices)
         {
             using var jsonBody = responseBytes.Length == 0
                 ? JsonDocument.Parse("null")
@@ -106,7 +106,6 @@ public sealed class IdempotencyMiddleware(RequestDelegate next)
         HttpRequest request,
         CancellationToken cancellationToken)
     {
-        request.EnableBuffering();
         request.Body.Position = 0;
 
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);

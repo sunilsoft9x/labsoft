@@ -81,8 +81,13 @@ app.MapGet("/health/live", () => Results.Ok(new { status = "ok" }));
 if (!migrate && !seed && !string.IsNullOrWhiteSpace(connectionString))
 {
     app.UseAuthentication();
-    app.UseMiddleware<DbScopeMiddleware>();
-    app.UseMiddleware<IdempotencyMiddleware>();
+    app.UseWhen(
+        context => !context.Request.Path.StartsWithSegments("/health"),
+        branch =>
+        {
+            branch.UseMiddleware<DbScopeMiddleware>();
+            branch.UseMiddleware<IdempotencyMiddleware>();
+        });
 }
 
 app.Run();

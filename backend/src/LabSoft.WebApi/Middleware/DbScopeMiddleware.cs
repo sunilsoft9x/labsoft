@@ -16,12 +16,14 @@ public sealed class DbScopeMiddleware(RequestDelegate next)
     {
         var cancellationToken = context.RequestAborted;
         var scope = await ResolveScopeAsync(context.User, db, cancellationToken);
+        context.Request.EnableBuffering();
         var originalBody = context.Response.Body;
 
         var response = await txRunner.RunAsync(
             scope,
             async token =>
             {
+                context.Request.Body.Position = 0;
                 await using var body = new MemoryStream();
                 context.Response.Body = body;
                 context.Response.Clear();
@@ -42,7 +44,9 @@ public sealed class DbScopeMiddleware(RequestDelegate next)
                     context.Response.Body = originalBody;
                 }
             },
-            cancellationToken);
+            cancellationToken,
+            shouldCommit: bufferedResponse =>
+                bufferedResponse.StatusCode is >= StatusCodes.Status200OK and < StatusCodes.Status300MultipleChoices);
 
         context.Response.Clear();
         context.Response.StatusCode = response.StatusCode;
@@ -99,7 +103,7 @@ public sealed class DbScopeMiddleware(RequestDelegate next)
             .ToListAsync(cancellationToken);
         var departmentLabs = await db.Labs
             .AsNoTracking()
-            .Where(lab => departmentIds.Contains(lab.DepartmentId) && lab.Status == LabStatus.Active)
+            .Where(lab => departmentIds.Contains(lab.DepartmentId))
             .Select(lab => lab.Id)
             .ToListAsync(cancellationToken);
 

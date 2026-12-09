@@ -77,7 +77,8 @@ public sealed class RequestMiddlewareTests
                     Code = "LAB-C",
                     ShortCode = "C",
                     Name = "Lab C",
-                    Location = "C"
+                    Location = "C",
+                    Status = LabStatus.Archived
                 });
             db.StaffUsers.AddRange(
                 new StaffUser
@@ -167,11 +168,92 @@ public sealed class RequestMiddlewareTests
         Assert.Contains(labCId.ToString(), departmentHeadResponse.Body, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(labAId.ToString(), departmentHeadResponse.Body, StringComparison.OrdinalIgnoreCase);
 
+        var retryEndpointCalls = 0;
+        RequestDelegate retryEndpoint = async context =>
+        {
+            retryEndpointCalls++;
+            using var reader = new StreamReader(context.Request.Body, Encoding.UTF8, leaveOpen: true);
+            var requestBody = await reader.ReadToEndAsync(context.RequestAborted);
+            if (retryEndpointCalls == 1)
+            {
+                var db = context.RequestServices.GetRequiredService<AppDbContext>();
+                await db.Database.ExecuteSqlRawAsync(
+                    "DO $$ BEGIN RAISE EXCEPTION 'retry after body read' USING ERRCODE = '40001'; END $$;",
+                    context.RequestAborted);
+            }
+
+            var retryDb = context.RequestServices.GetRequiredService<AppDbContext>();
+            retryDb.AdminAuditLog.Add(new AdminAuditLogEntry { Action = "RetryBody", Entity = "test" });
+            await retryDb.SaveChangesAsync(context.RequestAborted);
+            context.Response.StatusCode = StatusCodes.Status201Created;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(
+                System.Text.Json.JsonSerializer.Serialize(new { requestBody }),
+                context.RequestAborted);
+        };
+        var retryIdempotency = new IdempotencyMiddleware(retryEndpoint);
+        var retryScope = new DbScopeMiddleware(context =>
+            retryIdempotency.InvokeAsync(
+                context,
+                context.RequestServices.GetRequiredService<AppDbContext>()));
+        var retryResponse = await SendRequestAsync(
+            serviceProvider,
+            retryScope,
+            staffAId,
+            "retry-after-body",
+            """{"retry":true}""");
+        Assert.Equal(StatusCodes.Status201Created, retryResponse.StatusCode);
+        Assert.Equal(2, retryEndpointCalls);
+        Assert.Equal(
+            """{"retry":true}""",
+            JsonNode.Parse(retryResponse.Body)?["requestBody"]?.GetValue<string>());
+
+        var conflictEndpointCalls = 0;
+        RequestDelegate conflictEndpoint = async context =>
+        {
+            conflictEndpointCalls++;
+            var db = context.RequestServices.GetRequiredService<AppDbContext>();
+            db.AdminAuditLog.Add(new AdminAuditLogEntry { Action = "ConflictWrite", Entity = "test" });
+            await db.SaveChangesAsync(context.RequestAborted);
+            context.Response.StatusCode = conflictEndpointCalls == 1
+                ? StatusCodes.Status409Conflict
+                : StatusCodes.Status201Created;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(
+                conflictEndpointCalls == 1 ? """{"message":"retry"}""" : """{"accepted":true}""",
+                context.RequestAborted);
+        };
+        var conflictIdempotency = new IdempotencyMiddleware(conflictEndpoint);
+        var conflictScope = new DbScopeMiddleware(context =>
+            conflictIdempotency.InvokeAsync(
+                context,
+                context.RequestServices.GetRequiredService<AppDbContext>()));
+        var rejectedResponse = await SendRequestAsync(
+            serviceProvider,
+            conflictScope,
+            staffAId,
+            "retry-conflict",
+            """{"value":4}""");
+        var acceptedResponse = await SendRequestAsync(
+            serviceProvider,
+            conflictScope,
+            staffAId,
+            "retry-conflict",
+            """{"value":4}""");
+        Assert.Equal(StatusCodes.Status409Conflict, rejectedResponse.StatusCode);
+        Assert.Equal(StatusCodes.Status201Created, acceptedResponse.StatusCode);
+        Assert.Equal(2, conflictEndpointCalls);
+
         await using (var verificationScope = serviceProvider.CreateAsyncScope())
         {
             var db = verificationScope.ServiceProvider.GetRequiredService<AppDbContext>();
             Assert.Equal(2, await db.AdminAuditLog.CountAsync(entry => entry.Action == "TestWrite"));
-            Assert.Equal(2, await db.IdempotencyRecords.CountAsync());
+            Assert.Equal(1, await db.AdminAuditLog.CountAsync(entry => entry.Action == "RetryBody"));
+            Assert.Equal(1, await db.AdminAuditLog.CountAsync(entry => entry.Action == "ConflictWrite"));
+            Assert.Equal(4, await db.IdempotencyRecords.CountAsync());
+            Assert.Contains(
+                await db.IdempotencyRecords.AsNoTracking().Select(record => record.Key).ToListAsync(),
+                key => key == "retry-conflict");
 
             var runner = verificationScope.ServiceProvider.GetRequiredService<TxRunner>();
             var attempts = 0;

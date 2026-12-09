@@ -14,7 +14,8 @@ public sealed class TxRunner(AppDbContext db, ILogger<TxRunner> logger)
     public async Task<T> RunAsync<T>(
         DatabaseScope scope,
         Func<CancellationToken, Task<T>> operation,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Func<T, bool>? shouldCommit = null)
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(operation);
@@ -39,7 +40,15 @@ public sealed class TxRunner(AppDbContext db, ILogger<TxRunner> logger)
                     cancellationToken);
 
                 var result = await operation(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
+                if (shouldCommit is null || shouldCommit(result))
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                }
+                else
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                }
+
                 return result;
             }
             catch (Exception exception) when (attempt <= MaxRetries && IsRetryable(exception))
