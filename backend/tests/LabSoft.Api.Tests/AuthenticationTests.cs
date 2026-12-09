@@ -626,6 +626,262 @@ public sealed class AuthenticationTests : IAsyncLifetime
             (await client.GetAsync("/api/students/lookup?roll=2110999999")).StatusCode);
     }
 
+    [Fact]
+    public async Task InventoryScan_ResolvesTypedCodesAndHidesForeignLabAndCosts()
+    {
+        var foreignLabId = Guid.CreateVersion7();
+        var foreignItemId = Guid.CreateVersion7();
+        var almirahId = Guid.CreateVersion7();
+        var shelfId = Guid.CreateVersion7();
+        var boxId = Guid.CreateVersion7();
+        var itemId = Guid.CreateVersion7();
+        var assetId = Guid.CreateVersion7();
+        var foreignSku = $"FOREIGN-{Guid.CreateVersion7():N}";
+        const string boxCode = "T13-BOX-01";
+
+        await using (var db = NewOwnerContext())
+        {
+            if (!await db.Units.AnyAsync(unit => unit.Code == "pcs"))
+            {
+                db.Units.Add(new Unit { Code = "pcs", Label = "Pieces" });
+            }
+
+            db.Labs.Add(new Lab
+            {
+                Id = foreignLabId,
+                DepartmentId = otherDepartmentId,
+                Code = $"T13-{Guid.CreateVersion7():N}",
+                ShortCode = $"T{Guid.CreateVersion7():N}"[..8],
+                Name = "Foreign test lab",
+                Location = "Test"
+            });
+            db.StaffLabRoles.Add(new StaffLabRole
+            {
+                UserId = observerId,
+                LabId = labId,
+                Role = LabRole.LabInstructor
+            });
+            db.StorageLocations.AddRange(
+                new StorageLocation
+                {
+                    Id = almirahId,
+                    LabId = labId,
+                    Level = StorageLocationLevel.Almirah,
+                    Code = $"T13-ALM-{Guid.CreateVersion7():N}"
+                },
+                new StorageLocation
+                {
+                    Id = shelfId,
+                    LabId = labId,
+                    Level = StorageLocationLevel.Shelf,
+                    ParentId = almirahId,
+                    Code = $"T13-SHF-{Guid.CreateVersion7():N}"
+                },
+                new StorageLocation
+                {
+                    Id = boxId,
+                    LabId = labId,
+                    Level = StorageLocationLevel.Box,
+                    ParentId = shelfId,
+                    Code = boxCode
+                });
+            db.Items.AddRange(
+                new Item
+                {
+                    Id = itemId,
+                    LabId = labId,
+                    Sku = "T13-ITEM",
+                    Name = "Test item",
+                    Category = "Test",
+                    Kind = ItemKind.Returnable,
+                    Tracking = ItemTracking.Serialised,
+                    UnitCode = "pcs",
+                    LocationId = boxId,
+                    AverageUnitCost = 25.5m
+                },
+                new Item
+                {
+                    Id = foreignItemId,
+                    LabId = foreignLabId,
+                    Sku = foreignSku,
+                    Name = "Foreign item",
+                    Category = "Test",
+                    Kind = ItemKind.Returnable,
+                    Tracking = ItemTracking.Bulk,
+                    UnitCode = "pcs"
+                });
+            db.AssetUnits.Add(new AssetUnit
+            {
+                Id = assetId,
+                ItemId = itemId,
+                LabId = labId,
+                AssetTag = "T13-ASSET",
+                SerialNo = "SERIAL-13",
+                AcquisitionCost = 45.25m
+            });
+            await db.SaveChangesAsync();
+        }
+
+        using var incharge = CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await Login(incharge, IssueToken())).StatusCode);
+        using var observer = CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await Login(observer,
+            IssueToken(email: "observer@chitkara.edu.in", subject: "observer-subject"))).StatusCode);
+
+        var itemScan = await incharge.GetFromJsonAsync<JsonElement>("/api/scan/LS1:I:T13-ITEM");
+        Assert.Equal("item", itemScan.GetProperty("type").GetString());
+        Assert.Equal("T13-ITEM", itemScan.GetProperty("item").GetProperty("sku").GetString());
+        Assert.Equal(25.5m, itemScan.GetProperty("item").GetProperty("averageUnitCost").GetDecimal());
+
+        var assetScan = await incharge.GetFromJsonAsync<JsonElement>("/api/scan/LS1:A:T13-ASSET");
+        Assert.Equal("asset", assetScan.GetProperty("type").GetString());
+        Assert.Equal("T13-ASSET", assetScan.GetProperty("assetUnit").GetProperty("assetTag").GetString());
+
+        var locationScan = await incharge.GetFromJsonAsync<JsonElement>($"/api/scan/LS1:L:{boxCode}");
+        Assert.Equal("location", locationScan.GetProperty("type").GetString());
+        Assert.Equal("Box", locationScan.GetProperty("location").GetProperty("level").GetString());
+
+        var studentScan = await incharge.GetFromJsonAsync<JsonElement>("/api/scan/2110999999");
+        Assert.Equal("student", studentScan.GetProperty("type").GetString());
+        Assert.Equal("2110999999", studentScan.GetProperty("student").GetProperty("rollNo").GetString());
+
+        var foreignScan = await incharge.GetAsync($"/api/scan/LS1:I:{foreignSku}");
+        Assert.Equal(HttpStatusCode.NotFound, foreignScan.StatusCode);
+
+        var hiddenCost = await observer.GetFromJsonAsync<JsonElement>("/api/scan/LS1:I:T13-ITEM");
+        Assert.False(hiddenCost.GetProperty("item").TryGetProperty("averageUnitCost", out _));
+        var hiddenAssetCost = await observer.GetFromJsonAsync<JsonElement>("/api/scan/LS1:A:T13-ASSET");
+        Assert.False(hiddenAssetCost.GetProperty("assetUnit").TryGetProperty("acquisitionCost", out _));
+
+        var itemList = await observer.GetFromJsonAsync<JsonElement>($"/api/labs/{labId}/items");
+        Assert.Contains(itemList.EnumerateArray(), entry =>
+            entry.GetProperty("id").GetGuid() == itemId &&
+            !entry.TryGetProperty("averageUnitCost", out _));
+
+        var locationTree = await incharge.GetFromJsonAsync<JsonElement>($"/api/labs/{labId}/locations");
+        var root = Assert.Single(locationTree.EnumerateArray(), entry =>
+            entry.GetProperty("id").GetGuid() == almirahId);
+        var shelf = Assert.Single(root.GetProperty("children").EnumerateArray());
+        var box = Assert.Single(shelf.GetProperty("children").EnumerateArray());
+        Assert.Equal(boxId, box.GetProperty("id").GetGuid());
+
+        var createItemResponse = await Mutate(incharge, HttpMethod.Post, $"/api/labs/{labId}/items", new
+        {
+            sku = "T13-CREATED",
+            name = "Created item",
+            description = (string?)null,
+            category = "Test",
+            kind = "Returnable",
+            tracking = "Bulk",
+            unitCode = "pcs",
+            locationId = boxId,
+            minThreshold = 2m,
+            batchNo = (string?)null,
+            expiryDate = (DateOnly?)null,
+            totalQty = 9m,
+            availableQty = 9m,
+            averageUnitCost = 99m
+        });
+        Assert.Equal(HttpStatusCode.Created, createItemResponse.StatusCode);
+        var createdItem = await createItemResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var createdItemId = createdItem.GetProperty("id").GetGuid();
+        Assert.Equal($"/api/labs/{labId}/items/{createdItemId}",
+            createItemResponse.Headers.Location?.OriginalString);
+
+        await using var verify = NewOwnerContext();
+        var persistedItem = await verify.Items.AsNoTracking().SingleAsync(record => record.Id == createdItemId);
+        Assert.Equal(0m, persistedItem.TotalQty);
+        Assert.Equal(0m, persistedItem.AvailableQty);
+        Assert.Equal(0m, persistedItem.AverageUnitCost);
+
+        var updateItemResponse = await Mutate(incharge, HttpMethod.Put,
+            $"/api/labs/{labId}/items/{createdItemId}", new
+            {
+                sku = "T13-CREATED",
+                name = "Updated item",
+                description = (string?)null,
+                category = "Test",
+                kind = "Returnable",
+                tracking = "Bulk",
+                unitCode = "pcs",
+                locationId = boxId,
+                minThreshold = 3m,
+                batchNo = (string?)null,
+                expiryDate = (DateOnly?)null,
+                totalQty = 7m,
+                availableQty = 7m,
+                averageUnitCost = 101m
+            });
+        Assert.Equal(HttpStatusCode.OK, updateItemResponse.StatusCode);
+        var getItemResponse = await incharge.GetFromJsonAsync<JsonElement>(
+            $"/api/labs/{labId}/items/{createdItemId}");
+        Assert.Equal("Updated item", getItemResponse.GetProperty("name").GetString());
+        await using (var verifyUpdate = NewOwnerContext())
+        {
+            var updatedItem = await verifyUpdate.Items.AsNoTracking()
+                .SingleAsync(record => record.Id == createdItemId);
+            Assert.Equal(0m, updatedItem.TotalQty);
+            Assert.Equal(0m, updatedItem.AvailableQty);
+            Assert.Equal(3m, updatedItem.MinThreshold);
+            Assert.Equal(0m, updatedItem.AverageUnitCost);
+        }
+
+        var createdAlmirahResponse = await Mutate(incharge, HttpMethod.Post,
+            $"/api/labs/{labId}/locations", new
+            {
+                level = "Almirah",
+                parentId = (Guid?)null,
+                code = "T13-NEW-ALM",
+                description = "Created by API"
+            });
+        Assert.Equal(HttpStatusCode.Created, createdAlmirahResponse.StatusCode);
+        var createdAlmirah = await createdAlmirahResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var createdAlmirahId = createdAlmirah.GetProperty("id").GetGuid();
+
+        var createdShelfResponse = await Mutate(incharge, HttpMethod.Post,
+            $"/api/labs/{labId}/locations", new
+            {
+                level = "Shelf",
+                parentId = createdAlmirahId,
+                code = "T13-NEW-SHF",
+                description = (string?)null
+            });
+        Assert.Equal(HttpStatusCode.Created, createdShelfResponse.StatusCode);
+        var createdShelf = await createdShelfResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var createdShelfId = createdShelf.GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.BadRequest, (await Mutate(incharge, HttpMethod.Post,
+            $"/api/labs/{labId}/locations", new
+            {
+                level = "Box",
+                parentId = createdAlmirahId,
+                code = "T13-INVALID-BOX",
+                description = (string?)null
+            })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await Mutate(incharge, HttpMethod.Post,
+            $"/api/labs/{labId}/locations", new
+            {
+                level = "Box",
+                parentId = createdShelfId,
+                code = "T13-NEW-BOX",
+                description = (string?)null
+            })).StatusCode);
+    }
+
+    [Fact]
+    public async Task OpenApiDocument_ListsInventoryEndpoints()
+    {
+        using var client = CreateClient();
+
+        var response = await client.GetAsync("/openapi/v1.json");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var document = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var paths = document.GetProperty("paths");
+        Assert.True(paths.TryGetProperty("/api/scan/{code}", out _));
+        Assert.True(paths.TryGetProperty("/api/labs/{labId}/items", out _));
+        Assert.True(paths.TryGetProperty("/api/labs/{labId}/locations", out _));
+    }
+
     private static async Task<HttpResponseMessage> Mutate(HttpClient client, HttpMethod method, string path, object? body = null)
     {
         var antiforgery = await client.GetFromJsonAsync<AntiforgeryResponse>("/api/antiforgery");

@@ -4,6 +4,7 @@ using LabSoft.Infrastructure.Persistence;
 using LabSoft.Infrastructure.Registry;
 using LabSoft.Infrastructure.Seeding;
 using LabSoft.WebApi.Authorization;
+using LabSoft.WebApi.Inventory;
 using LabSoft.WebApi.Authentication;
 using LabSoft.WebApi.Middleware;
 using LabSoft.WebApi.Organization;
@@ -17,6 +18,7 @@ using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddOpenApi();
 
 var migrate = args.Length > 0 && string.Equals(args[0], "migrate", StringComparison.OrdinalIgnoreCase);
 var seed = args.Length > 0 && string.Equals(args[0], "seed", StringComparison.OrdinalIgnoreCase);
@@ -147,6 +149,11 @@ static string RequireConnectionString(IServiceProvider services) =>
 
 var app = builder.Build();
 
+if (app.Environment.IsDevelopment() && !migrate && !seed && !importStudents)
+{
+    app.MapOpenApi();
+}
+
 if (!migrate && !seed && !importStudents)
 {
     app.ValidateDiscoveryUrl();
@@ -231,6 +238,7 @@ if (!migrate && !seed)
     app.MapIssueApprovalEndpoints();
     app.MapOrganizationEndpoints();
     app.MapStudentEndpoints();
+    app.MapInventoryEndpoints();
 }
 
 app.Run();
