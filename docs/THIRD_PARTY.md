@@ -26,6 +26,8 @@ Every external package and tool used by LabSoft must use an approved open-source
 | --- | --- | --- | --- |
 | `react` | `19.3.1` | MIT | UI component library |
 | `react-dom` | `19.3.1` | MIT | React DOM renderer |
+| `react-router-dom` | `7.18.7` | MIT | Client-side routing and route guards |
+| `@tanstack/react-query` | `5.108.7` | MIT | Server state and `/api/me` query cache |
 | `vite` | `6.4.6` | MIT | Frontend build tool and dev server |
 | `@vitejs/plugin-react` | `4.7.0` | MIT | React Fast Refresh and JSX transform for Vite |
 | `typescript` | `5.9.3` | Apache-2.0 | Static type checking |
