@@ -8,6 +8,11 @@ namespace LabSoft.Infrastructure.Ledger;
 
 public sealed class LedgerWriter(AppDbContext db)
 {
+    /// <summary>
+    /// Applies a stock change and appends its ledger row. The caller must hold a row lock on the
+    /// item (SELECT ... FOR UPDATE) for the whole transaction; the transaction runner in T-08/T-14
+    /// is responsible for this. This writer does not lock the item.
+    /// </summary>
     public async Task<StockLedgerEntry> ApplyAsync(
         Item item,
         AssetUnit? unit,
@@ -38,7 +43,10 @@ public sealed class LedgerWriter(AppDbContext db)
         var availableAfter = item.AvailableQty + deltaAvailable;
         StockMath.ValidateStockBounds(totalAfter, availableAfter);
 
-        var previousHash = await db.StockLedger
+        var previousHash = db.StockLedger.Local
+            .Where(entry => entry.ItemId == item.Id && db.Entry(entry).State == EntityState.Added)
+            .LastOrDefault()?.RowHash;
+        previousHash ??= await db.StockLedger
             .Where(entry => entry.ItemId == item.Id)
             .OrderByDescending(entry => entry.Sequence)
             .Select(entry => entry.RowHash)
