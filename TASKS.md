@@ -26,7 +26,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Entities, enums and EF Core configurations for every table in Guide 3.1 (departments, labs, lab_settings, courses, mappings, staff and role tables, students, holds, units, storage_locations, items, asset_units, purchase orders, issues, issue_lines, incidents, lab_transfers, stock_ledger, admin_audit_log, notification_outbox, refresh_tokens, idempotency_records). Snake-case naming, `numeric(12,3)` quantities, text + CHECK enums, ids from `Guid.CreateVersion7()`.
   Done when: the generated migration's SQL matches Guide 3.1 table by table (columns, types, CHECKs, unique indexes, `UNIQUE NULLS NOT DISTINCT` on lab_settings).
 
-- [ ] **T-04 Migration extras: triggers, grants, RLS** · Tool: Copilot · Depends: T-03 · Risk: High
+- [x] **T-04 Migration extras: triggers, grants, RLS** · Tool: Copilot · Depends: T-03 · Risk: High
   In migrations via `migrationBuilder.Sql`: `forbid_mutation` triggers on `stock_ledger` and `admin_audit_log`; roles `labsoft_owner` (migrations) and `labsoft_app` (runtime) with grants from Guide 3.2; RLS policies on every lab-scoped table using `app.lab_ids` and `app.bypass_rls`. A `migrate` command in the WebApi entry point.
   Done when: integration test on a fresh PostgreSQL 18 container proves: UPDATE or DELETE on `stock_ledger` raises as `labsoft_app` and as owner; with `app.lab_ids` set to lab A, a query for lab B items returns zero rows.
 

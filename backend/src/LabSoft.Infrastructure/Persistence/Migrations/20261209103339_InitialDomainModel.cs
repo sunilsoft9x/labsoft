@@ -1163,11 +1163,231 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                 table: "students",
                 column: "roll_no",
                 unique: true);
+
+            migrationBuilder.Sql(
+                """
+                DO $roles$
+                BEGIN
+                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'labsoft_owner') THEN
+                        CREATE ROLE labsoft_owner LOGIN;
+                    END IF;
+                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'labsoft_app') THEN
+                        -- Runtime credentials are provisioned by operations, never embedded in migrations.
+                        CREATE ROLE labsoft_app LOGIN;
+                    END IF;
+                END
+                $roles$;
+
+                CREATE OR REPLACE FUNCTION forbid_mutation() RETURNS trigger LANGUAGE plpgsql AS
+                $$ BEGIN RAISE EXCEPTION '% is append-only', TG_TABLE_NAME; END $$;
+                CREATE TRIGGER trg_ledger_ro
+                    BEFORE UPDATE OR DELETE ON stock_ledger
+                    FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
+                CREATE TRIGGER trg_admin_audit_ro
+                    BEFORE UPDATE OR DELETE ON admin_audit_log
+                    FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
+
+                GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO labsoft_app;
+                REVOKE UPDATE, DELETE ON stock_ledger, admin_audit_log FROM labsoft_app;
+                GRANT USAGE ON SCHEMA public TO labsoft_app;
+                GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO labsoft_app;
+                ALTER DEFAULT PRIVILEGES FOR ROLE labsoft_owner IN SCHEMA public
+                    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO labsoft_app;
+                ALTER DEFAULT PRIVILEGES FOR ROLE labsoft_owner IN SCHEMA public
+                    GRANT USAGE, SELECT ON SEQUENCES TO labsoft_app;
+
+                ALTER TABLE items ENABLE ROW LEVEL SECURITY;
+                ALTER TABLE items FORCE ROW LEVEL SECURITY;
+                CREATE POLICY lab_scope ON items
+                    USING (
+                        current_setting('app.bypass_rls', true) = 'on'
+                        OR lab_id = ANY (
+                            string_to_array(NULLIF(current_setting('app.lab_ids', true), ''), ',')::uuid[]
+                        )
+                    )
+                    WITH CHECK (
+                        current_setting('app.bypass_rls', true) = 'on'
+                        OR lab_id = ANY (
+                            string_to_array(NULLIF(current_setting('app.lab_ids', true), ''), ',')::uuid[]
+                        )
+                    );
+
+                ALTER TABLE asset_units ENABLE ROW LEVEL SECURITY;
+                ALTER TABLE asset_units FORCE ROW LEVEL SECURITY;
+                CREATE POLICY lab_scope ON asset_units
+                    USING (
+                        current_setting('app.bypass_rls', true) = 'on'
+                        OR lab_id = ANY (
+                            string_to_array(NULLIF(current_setting('app.lab_ids', true), ''), ',')::uuid[]
+                        )
+                    )
+                    WITH CHECK (
+                        current_setting('app.bypass_rls', true) = 'on'
+                        OR lab_id = ANY (
+                            string_to_array(NULLIF(current_setting('app.lab_ids', true), ''), ',')::uuid[]
+                        )
+                    );
+
+                ALTER TABLE storage_locations ENABLE ROW LEVEL SECURITY;
+                ALTER TABLE storage_locations FORCE ROW LEVEL SECURITY;
+                CREATE POLICY lab_scope ON storage_locations
+                    USING (
+                        current_setting('app.bypass_rls', true) = 'on'
+                        OR lab_id = ANY (
+                            string_to_array(NULLIF(current_setting('app.lab_ids', true), ''), ',')::uuid[]
+                        )
+                    )
+                    WITH CHECK (
+                        current_setting('app.bypass_rls', true) = 'on'
+                        OR lab_id = ANY (
+                            string_to_array(NULLIF(current_setting('app.lab_ids', true), ''), ',')::uuid[]
+                        )
+                    );
+
+                ALTER TABLE issues ENABLE ROW LEVEL SECURITY;
+                ALTER TABLE issues FORCE ROW LEVEL SECURITY;
+                CREATE POLICY lab_scope ON issues
+                    USING (
+                        current_setting('app.bypass_rls', true) = 'on'
+                        OR lab_id = ANY (
+                            string_to_array(NULLIF(current_setting('app.lab_ids', true), ''), ',')::uuid[]
+                        )
+                    )
+                    WITH CHECK (
+                        current_setting('app.bypass_rls', true) = 'on'
+                        OR lab_id = ANY (
+                            string_to_array(NULLIF(current_setting('app.lab_ids', true), ''), ',')::uuid[]
+                        )
+                    );
+
+                ALTER TABLE issue_lines ENABLE ROW LEVEL SECURITY;
+                ALTER TABLE issue_lines FORCE ROW LEVEL SECURITY;
+                CREATE POLICY lab_scope ON issue_lines
+                    USING (
+                        current_setting('app.bypass_rls', true) = 'on'
+                        OR lab_id = ANY (
+                            string_to_array(NULLIF(current_setting('app.lab_ids', true), ''), ',')::uuid[]
+                        )
+                    )
+                    WITH CHECK (
+                        current_setting('app.bypass_rls', true) = 'on'
+                        OR lab_id = ANY (
+                            string_to_array(NULLIF(current_setting('app.lab_ids', true), ''), ',')::uuid[]
+                        )
+                    );
+
+                ALTER TABLE incidents ENABLE ROW LEVEL SECURITY;
+                ALTER TABLE incidents FORCE ROW LEVEL SECURITY;
+                CREATE POLICY lab_scope ON incidents
+                    USING (
+                        current_setting('app.bypass_rls', true) = 'on'
+                        OR lab_id = ANY (
+                            string_to_array(NULLIF(current_setting('app.lab_ids', true), ''), ',')::uuid[]
+                        )
+                    )
+                    WITH CHECK (
+                        current_setting('app.bypass_rls', true) = 'on'
+                        OR lab_id = ANY (
+                            string_to_array(NULLIF(current_setting('app.lab_ids', true), ''), ',')::uuid[]
+                        )
+                    );
+
+                ALTER TABLE purchase_orders ENABLE ROW LEVEL SECURITY;
+                ALTER TABLE purchase_orders FORCE ROW LEVEL SECURITY;
+                CREATE POLICY lab_scope ON purchase_orders
+                    USING (
+                        current_setting('app.bypass_rls', true) = 'on'
+                        OR lab_id = ANY (
+                            string_to_array(NULLIF(current_setting('app.lab_ids', true), ''), ',')::uuid[]
+                        )
+                    )
+                    WITH CHECK (
+                        current_setting('app.bypass_rls', true) = 'on'
+                        OR lab_id = ANY (
+                            string_to_array(NULLIF(current_setting('app.lab_ids', true), ''), ',')::uuid[]
+                        )
+                    );
+
+                ALTER TABLE stock_ledger ENABLE ROW LEVEL SECURITY;
+                ALTER TABLE stock_ledger FORCE ROW LEVEL SECURITY;
+                CREATE POLICY lab_scope ON stock_ledger
+                    USING (
+                        current_setting('app.bypass_rls', true) = 'on'
+                        OR lab_id = ANY (
+                            string_to_array(NULLIF(current_setting('app.lab_ids', true), ''), ',')::uuid[]
+                        )
+                    )
+                    WITH CHECK (
+                        current_setting('app.bypass_rls', true) = 'on'
+                        OR lab_id = ANY (
+                            string_to_array(NULLIF(current_setting('app.lab_ids', true), ''), ',')::uuid[]
+                        )
+                    );
+
+                ALTER TABLE student_holds ENABLE ROW LEVEL SECURITY;
+                ALTER TABLE student_holds FORCE ROW LEVEL SECURITY;
+                CREATE POLICY lab_scope ON student_holds
+                    USING (
+                        current_setting('app.bypass_rls', true) = 'on'
+                        OR lab_id = ANY (
+                            string_to_array(NULLIF(current_setting('app.lab_ids', true), ''), ',')::uuid[]
+                        )
+                    )
+                    WITH CHECK (
+                        current_setting('app.bypass_rls', true) = 'on'
+                        OR lab_id = ANY (
+                            string_to_array(NULLIF(current_setting('app.lab_ids', true), ''), ',')::uuid[]
+                        )
+                    );
+                """);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql(
+                """
+                DROP POLICY lab_scope ON items;
+                ALTER TABLE items NO FORCE ROW LEVEL SECURITY;
+                ALTER TABLE items DISABLE ROW LEVEL SECURITY;
+                DROP POLICY lab_scope ON asset_units;
+                ALTER TABLE asset_units NO FORCE ROW LEVEL SECURITY;
+                ALTER TABLE asset_units DISABLE ROW LEVEL SECURITY;
+                DROP POLICY lab_scope ON storage_locations;
+                ALTER TABLE storage_locations NO FORCE ROW LEVEL SECURITY;
+                ALTER TABLE storage_locations DISABLE ROW LEVEL SECURITY;
+                DROP POLICY lab_scope ON issues;
+                ALTER TABLE issues NO FORCE ROW LEVEL SECURITY;
+                ALTER TABLE issues DISABLE ROW LEVEL SECURITY;
+                DROP POLICY lab_scope ON issue_lines;
+                ALTER TABLE issue_lines NO FORCE ROW LEVEL SECURITY;
+                ALTER TABLE issue_lines DISABLE ROW LEVEL SECURITY;
+                DROP POLICY lab_scope ON incidents;
+                ALTER TABLE incidents NO FORCE ROW LEVEL SECURITY;
+                ALTER TABLE incidents DISABLE ROW LEVEL SECURITY;
+                DROP POLICY lab_scope ON purchase_orders;
+                ALTER TABLE purchase_orders NO FORCE ROW LEVEL SECURITY;
+                ALTER TABLE purchase_orders DISABLE ROW LEVEL SECURITY;
+                DROP POLICY lab_scope ON stock_ledger;
+                ALTER TABLE stock_ledger NO FORCE ROW LEVEL SECURITY;
+                ALTER TABLE stock_ledger DISABLE ROW LEVEL SECURITY;
+                DROP POLICY lab_scope ON student_holds;
+                ALTER TABLE student_holds NO FORCE ROW LEVEL SECURITY;
+                ALTER TABLE student_holds DISABLE ROW LEVEL SECURITY;
+
+                REVOKE SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public FROM labsoft_app;
+                REVOKE USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public FROM labsoft_app;
+                REVOKE USAGE ON SCHEMA public FROM labsoft_app;
+                ALTER DEFAULT PRIVILEGES FOR ROLE labsoft_owner IN SCHEMA public
+                    REVOKE SELECT, INSERT, UPDATE, DELETE ON TABLES FROM labsoft_app;
+                ALTER DEFAULT PRIVILEGES FOR ROLE labsoft_owner IN SCHEMA public
+                    REVOKE USAGE, SELECT ON SEQUENCES FROM labsoft_app;
+
+                DROP TRIGGER trg_ledger_ro ON stock_ledger;
+                DROP TRIGGER trg_admin_audit_ro ON admin_audit_log;
+                DROP FUNCTION forbid_mutation();
+                """);
+
             migrationBuilder.DropTable(
                 name: "admin_audit_log");
 

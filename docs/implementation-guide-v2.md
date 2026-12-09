@@ -101,7 +101,9 @@ labsoft/
 
 # 3. Database Schema (PostgreSQL 18)
 
-EF Core migrations own the schema. The SQL below is the reference the entity configurations must produce; triggers, RLS policies and grants are added with `migrationBuilder.Sql(...)` in the migration that creates the table. Run migrations with a dedicated `labsoft_owner` role; the API connects as `labsoft_app`, which has no DDL rights.
+EF Core migrations own the schema. The SQL below is the reference the entity configurations must produce; triggers, RLS policies and grants are added with `migrationBuilder.Sql(...)` in the migration that creates the table. Run `dotnet run --project backend/src/LabSoft.WebApi -- migrate` with `ConnectionStrings__Db` configured for the dedicated `labsoft_owner` role; the API connects as `labsoft_app`, which has no DDL rights.
+
+Before configuring the runtime connection, operations must run `ALTER ROLE labsoft_app PASSWORD '...'` using a secret-provided value; never store the password in a migration.
 
 ## 3.1 Reference DDL
 
