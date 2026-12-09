@@ -84,7 +84,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   `LabSoft.Api.Tests`: every endpoint against SuperAdmin, Department Head (own / other department), Incharge, Instructor, Attendant, foreign-lab staff, Student, anonymous.
   Done when: the suite covers every route registered in the app (test fails if a new route has no entry) and all pass.
 
-- [ ] **T-18 Web app shell, login, API client** · Tool: Antigravity · Depends: T-09
+- [x] **T-18 Web app shell, login, API client** · Tool: Antigravity · Depends: T-09
   React 19 app with router, layout, Google Identity Services button, API client per Guide 5.5 (cookies, CSRF header, Idempotency-Key), decimal helper (Guide 5.3), role-aware navigation from `/api/me`.
   Done when: login works against the dev backend in the browser; no token appears in localStorage or sessionStorage.
 

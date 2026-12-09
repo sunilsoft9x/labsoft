@@ -44,10 +44,7 @@ static string RequireConnectionString(IServiceProvider services) =>
         builder.Services.AddScoped<TxRunner>();
         builder.Services.AddScoped<IMeService, MeService>();
         builder.Services.AddScoped<IGoogleTokenValidator, GoogleTokenValidator>();
-        builder.Services.AddSingleton<IConfigurationManager<OpenIdConnectConfiguration>>(
-            new ConfigurationManager<OpenIdConnectConfiguration>(
-                "https://accounts.google.com/.well-known/openid-configuration",
-                new OpenIdConnectConfigurationRetriever()));
+        builder.Services.AddGoogleOidcConfiguration();
         builder.Services.AddSingleton(sp => new PostgresTicketStore(
             sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>()));
         builder.Services.AddAuthentication("web").AddCookie("web", options =>
