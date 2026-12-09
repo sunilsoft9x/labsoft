@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using LabSoft.Domain.Entities;
 
-namespace LabSoft.Infrastructure.Seeding;
+namespace LabSoft.Infrastructure.Ledger;
 
 public static class LedgerHash
 {

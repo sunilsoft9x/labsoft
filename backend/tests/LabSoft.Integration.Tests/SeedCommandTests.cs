@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using LabSoft.Domain;
 using LabSoft.Domain.Entities;
+using LabSoft.Infrastructure.Ledger;
 using LabSoft.Infrastructure.Persistence;
 using LabSoft.Infrastructure.Seeding;
 using Microsoft.EntityFrameworkCore;
@@ -107,11 +108,17 @@ public sealed class SeedCommandTests
             .Where(lab => lab.Id == sampleItem.LabId)
             .Select(lab => lab.DepartmentId)
             .SingleAsync();
-        await new LedgerWriter(db).ApplyOpeningBalanceAsync(
+        var chainDelta = StockMath.GoodsReceipt(0.125m);
+        await new LedgerWriter(db).ApplyAsync(
             sampleItem,
+            unit: null,
+            StockAction.OpeningBalance,
+            chainDelta.Total,
+            chainDelta.Available,
+            "Seed",
+            Guid.CreateVersion7(),
             sampleDepartmentId,
-            0.125m,
-            "Chain verification");
+            notes: "Chain verification");
         await db.SaveChangesAsync();
 
         await using var freshLedgerDb = CreateDbContext(postgres.GetConnectionString());
@@ -160,6 +167,154 @@ public sealed class SeedCommandTests
         var expectedHashInput = previousHash.Concat(canonicalBytes).ToArray();
 
         Assert.Equal(SHA256.HashData(expectedHashInput), LedgerHash.Compute(previousHash, row));
+    }
+
+    [Fact]
+    public async Task LedgerWriter_UpdatesStockOnceAndAppendsValidItemHashChain()
+    {
+        await using var postgres = await StartPostgresAsync();
+        await using var db = CreateDbContext(postgres.GetConnectionString());
+        await db.Database.MigrateAsync();
+        var seed = await RunDevelopmentCommandAsync(postgres.GetConnectionString());
+        Assert.True(seed.ExitCode == 0, seed.Output);
+
+        var item = await db.Items.SingleAsync(value => value.Sku == "IOT01-SOLDER-6040");
+        var departmentId = await db.Labs
+            .Where(lab => lab.Id == item.LabId)
+            .Select(lab => lab.DepartmentId)
+            .SingleAsync();
+        var originalTotal = item.TotalQty;
+        var originalAvailable = item.AvailableQty;
+        var originalLedgerCount = await db.StockLedger.CountAsync(entry => entry.ItemId == item.Id);
+        var previousHash = await db.StockLedger
+            .Where(entry => entry.ItemId == item.Id)
+            .OrderByDescending(entry => entry.Sequence)
+            .Select(entry => entry.RowHash)
+            .SingleAsync();
+        var delta = StockMath.Issue(1.25m);
+
+        var entry = await new LedgerWriter(db).ApplyAsync(
+            item,
+            unit: null,
+            StockAction.Issue,
+            delta.Total,
+            delta.Available,
+            "test",
+            Guid.CreateVersion7(),
+            departmentId);
+        await db.SaveChangesAsync();
+
+        Assert.Equal(originalTotal + delta.Total, item.TotalQty);
+        Assert.Equal(originalAvailable + delta.Available, item.AvailableQty);
+        Assert.Equal(originalLedgerCount + 1, await db.StockLedger.CountAsync(value => value.ItemId == item.Id));
+        Assert.Equal(originalTotal + delta.Total, entry.TotalAfter);
+        Assert.Equal(originalAvailable + delta.Available, entry.AvailableAfter);
+        Assert.Equal(previousHash, entry.PreviousHash);
+        Assert.Equal(LedgerHash.Compute(previousHash, entry), entry.RowHash);
+        Assert.Equal(0, entry.CreatedAt.Ticks % 10);
+    }
+
+    [Fact]
+    public async Task LedgerWriter_ChainsMultipleUncommittedRowsInOneTransaction()
+    {
+        await using var postgres = await StartPostgresAsync();
+        await using var db = CreateDbContext(postgres.GetConnectionString());
+        await db.Database.MigrateAsync();
+        var seed = await RunDevelopmentCommandAsync(postgres.GetConnectionString());
+        Assert.True(seed.ExitCode == 0, seed.Output);
+
+        var item = await db.Items.SingleAsync(value => value.Sku == "IOT01-SOLDER-6040");
+        var departmentId = await db.Labs
+            .Where(lab => lab.Id == item.LabId)
+            .Select(lab => lab.DepartmentId)
+            .SingleAsync();
+
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            _ = await db.Items
+                .FromSqlInterpolated($"SELECT * FROM items WHERE id = {item.Id} FOR UPDATE")
+                .SingleAsync();
+
+            var ledger = new LedgerWriter(db);
+            var firstDelta = StockMath.Issue(3m);
+            await ledger.ApplyAsync(
+                item, null, StockAction.Issue, firstDelta.Total, firstDelta.Available,
+                "test", Guid.CreateVersion7(), departmentId);
+
+            var secondDelta = StockMath.Return(1m);
+            await ledger.ApplyAsync(
+                item, null, StockAction.Return, secondDelta.Total, secondDelta.Available,
+                "test", Guid.CreateVersion7(), departmentId);
+
+            var thirdDelta = StockMath.Issue(2m);
+            await ledger.ApplyAsync(
+                item, null, StockAction.Issue, thirdDelta.Total, thirdDelta.Available,
+                "test", Guid.CreateVersion7(), departmentId);
+
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+
+        await using var verificationDb = CreateDbContext(postgres.GetConnectionString());
+        var entries = await verificationDb.StockLedger
+            .AsNoTracking()
+            .Where(entry => entry.ItemId == item.Id)
+            .OrderBy(entry => entry.Sequence)
+            .ToListAsync();
+        Assert.Equal(4, entries.Count);
+
+        var previousHash = new byte[32];
+        foreach (var entry in entries)
+        {
+            Assert.Equal(previousHash, entry.PreviousHash);
+            Assert.Equal(LedgerHash.Compute(previousHash, entry), entry.RowHash);
+            previousHash = entry.RowHash;
+        }
+
+        var lastEntry = entries[^1];
+        var persistedItem = await verificationDb.Items.SingleAsync(value => value.Id == item.Id);
+        Assert.Equal(lastEntry.TotalAfter, persistedItem.TotalQty);
+        Assert.Equal(lastEntry.AvailableAfter, persistedItem.AvailableQty);
+    }
+
+    [Fact]
+    public async Task LedgerWriter_NegativeAvailableAttemptThrowsAndLeavesStockAndLedgerUnchanged()
+    {
+        await using var postgres = await StartPostgresAsync();
+        await using var db = CreateDbContext(postgres.GetConnectionString());
+        await db.Database.MigrateAsync();
+        var seed = await RunDevelopmentCommandAsync(postgres.GetConnectionString());
+        Assert.True(seed.ExitCode == 0, seed.Output);
+
+        var item = await db.Items.SingleAsync(value => value.Sku == "IOT01-SOLDER-6040");
+        var departmentId = await db.Labs
+            .Where(lab => lab.Id == item.LabId)
+            .Select(lab => lab.DepartmentId)
+            .SingleAsync();
+        var originalTotal = item.TotalQty;
+        var originalAvailable = item.AvailableQty;
+        var originalLedgerCount = await db.StockLedger.CountAsync(entry => entry.ItemId == item.Id);
+        var delta = StockMath.Issue(item.AvailableQty + 1m);
+
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            await Assert.ThrowsAsync<DomainException>(() => new LedgerWriter(db).ApplyAsync(
+                item,
+                unit: null,
+                StockAction.Issue,
+                delta.Total,
+                delta.Available,
+                "test",
+                Guid.CreateVersion7(),
+                departmentId));
+            await transaction.RollbackAsync();
+        }
+
+        await using var verificationDb = CreateDbContext(postgres.GetConnectionString());
+        var persistedItem = await verificationDb.Items.SingleAsync(value => value.Id == item.Id);
+        Assert.Equal(originalTotal, persistedItem.TotalQty);
+        Assert.Equal(originalAvailable, persistedItem.AvailableQty);
+        Assert.Equal(originalLedgerCount, await verificationDb.StockLedger.CountAsync(entry => entry.ItemId == item.Id));
     }
 
     [Fact]
