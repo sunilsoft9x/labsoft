@@ -16,5 +16,10 @@
     <ProjectReference Include="..\..\src\LabSoft.Application\LabSoft.Application.csproj" />
     <ProjectReference Include="..\..\src\LabSoft.Domain\LabSoft.Domain.csproj" />
     <ProjectReference Include="..\..\src\LabSoft.Infrastructure\LabSoft.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\LabSoft.WebApi\LabSoft.WebApi.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="..\..\..\ops\seed\labs.sample.csv" Link="seed\labs.sample.csv"
+             CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

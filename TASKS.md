@@ -30,7 +30,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   In migrations via `migrationBuilder.Sql`: `forbid_mutation` triggers on `stock_ledger` and `admin_audit_log`; roles `labsoft_owner` (migrations) and `labsoft_app` (runtime) with grants from Guide 3.2; RLS policies on every lab-scoped table using `app.lab_ids` and `app.bypass_rls`. A `migrate` command in the WebApi entry point.
   Done when: integration test on a fresh PostgreSQL 18 container proves: UPDATE or DELETE on `stock_ledger` raises as `labsoft_app` and as owner; with `app.lab_ids` set to lab A, a query for lab B items returns zero rows.
 
-- [ ] **T-05 Seed command** · Tool: Copilot · Depends: T-04
+- [x] **T-05 Seed command** · Tool: Copilot · Depends: T-04
   `seed --env dev` and `seed --env prod --labs labs.csv` per Guide 3.3. Opening balances go through the ledger (`OpeningBalance`). Prod mode refuses if data exists. Include a sample `labs.csv` built from Spec section 1 grouped into departments.
   Done when: running dev seed twice gives the same data (idempotent); ledger rows exist for every opening balance; conservation check (Spec 5.4) passes on seeded data.
 

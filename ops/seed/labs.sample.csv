@@ -1,0 +1,11 @@
+department_code,department_name,lab_code,lab_short_code,lab_name,location
+ECE,Electronics & Communication,LAB-IOT-01,IOT01,Internet of Things & Embedded Systems,TBD
+ECE,Electronics & Communication,LAB-VLSI-02,VLSI02,VLSI Design & Microelectronics,TBD
+ME,Mechanical,LAB-ROB-03,ROB03,Robotics & Automation,TBD
+CSE,Computer Science,LAB-AI-04,AI04,Edge AI & High-Performance Computing,TBD
+ECE,Electronics & Communication,LAB-PCB-05,PCB05,PCB Fabrication & Rapid Prototyping,TBD
+ECE,Electronics & Communication,LAB-COMM-06,COMM06,Communication Systems & RF,TBD
+ECE,Electronics & Communication,LAB-PE-07,PE07,Power Electronics & Drives,TBD
+ME,Mechanical,LAB-MECH-08,MECH08,Advanced Mechatronics,TBD
+AS,Applied Sciences,LAB-CHEM-09,CHEM09,Engineering Chemistry & Nanomaterials,TBD
+AS,Applied Sciences,LAB-PHY-10,PHY10,Applied Optics & Physics Instrumentation,TBD
