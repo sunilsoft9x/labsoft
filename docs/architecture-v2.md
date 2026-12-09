@@ -224,6 +224,11 @@ Scope follows the hierarchy. SuperAdmin acts university-wide. A Department Head 
 - A mapping belongs to the **lab**, not the course. Shared labs are normal (for example an ECE course using a CSE lab), so a lab may be mapped to any active course of any department. Mappings of a lab are created and removed by a Department Head of the **lab's** department or a SuperAdmin; the course's department is not asked. At most one mapping per lab is `is_primary`.
 - Moving a lab to another department is **SuperAdmin only** (it crosses two departments). The lab's course mappings, items, locations and staff assignments stay as they are; past issues and ledger rows keep their stored `department_id`. The move and the old/new department are written to `admin_audit_log`. A Department Head may only create labs in, and archive labs of, their own department.
 
+**Lab archive and shelf write-off (decided 2026-12-09):**
+
+- T-11 archives only an **empty** lab: no open issues, no `Reported` incidents, every item with `total_qty = 0`, and no asset unit in stock. Otherwise the API returns 409 with the reason (`open_issues`, `open_incidents` or `stock_remaining`). Emptying a lab (transfer or shelf write-off) and merging labs are T-25.
+- Shelf write-off (T-25) disposes stock that is on the shelf, not with a student: ledger action `WriteOff` with `delta_total = -q` **and** `delta_available = -q`, so `0 <= available <= total` holds; `ref_type = 'ShelfWriteOff'` and a mandatory reason. It needs `incident.approve` on that lab (Incharge, SuperAdmin, or Department Head as fallback) and is recorded in `admin_audit_log`. For a serialised item the write-off names the asset units, each becomes `WrittenOff`, and `q` equals the number of units. This is separate from the incident write-off in Section 5.3, which applies only to stock that is out with a student.
+
 "Grantable" means off by default and can be enabled by the Lab Incharge for a specific person in that lab. An Incharge cannot grant a permission they do not hold, and cannot grant `issue.days.approve`, `incident.approve` or `po.approve` to anyone below Incharge: approvals keep a separation of duties between the person who records an event and the person who approves it. The same person can never both report and approve the same incident.
 
 ## 3.3 Override storage

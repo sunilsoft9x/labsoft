@@ -115,8 +115,8 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Done when: unapproved PO cannot be received; partial receipts work; average cost matches a hand-computed example.
 
 - [ ] **T-25 Inter-lab transfers, lab archive and merge** · Tool: Copilot · Depends: T-11, T-07 · Risk: High
-  Guide 4.7.
-  Done when: archive refuses with open issues; transfer writes matching TransferOut/TransferIn rows; archived lab still appears in historical reports.
+  Guide 4.7 and Spec 3.2 "Lab archive and shelf write-off" (shelf write-off, emptying a lab before archive).
+  Done when: archive refuses with open issues; a shelf write-off keeps 0 <= available <= total and marks serialised units WrittenOff; transfer writes matching TransferOut/TransferIn rows; archived lab still appears in historical reports.
 
 - [ ] **T-26 Holds and reminder jobs** · Tool: Copilot · Depends: T-16, T-22
   Hourly pre-due/overdue, Days advance/overdue with escalation (project guide, Incharge day 3, Department Head day 7), automatic holds and clearing, schedules in Asia/Kolkata.
