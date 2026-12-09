@@ -9,3 +9,10 @@ Agents append an entry here when they cannot finish a task (see AGENTS.md). Newe
 - Files touched (branch name): `docs/HANDOFF.md` (`task/T-05`)
 - What I think is wrong: The CSV grouping is a requested deliverable and is needed for both seed setup and meaningful tests, so assigning labs to departments would invent business data. A decision is also needed for the source of the initial production SuperAdmin email. Please provide the department mapping and email input contract; no implementation or tests were changed.
 - Resolved: 2026-12-09, Claude. Decisions added to Guide 3.3 ("Seed inputs"): provisional sample mapping in `ops/seed/labs.sample.csv` (real mapping is operator data, Open Question 8 no longer blocks), SuperAdmin email via `--superadmin-email` or `Seed:SuperAdminEmail`, CSV validation rules. Continue T-05 on this branch.
+
+## T-06: Due-date rules need decisions
+- Date / tool: 2026-12-09 / Copilot
+- What I tried: Pulled latest main, created `task/T-06`, and read T-06, Spec sections 5.2-5.5 and 6.1, and Guide section 4.4 and the issue and lab settings schema. Searched the specification and guide for additional due-date and working-hours rules.
+- Exact error or failing test output: None; implementation is blocked by unspecified business rules. Spec 6.1 caps an Hourly loan due after closing and rolls a Days loan due on a non-working day forward, but does not define Hourly loans crossing midnight or due before opening, whether handover outside working hours is permitted, or the time used for a rolled Days loan. A handover at or after closing also conflicts with Guide 3.1's `due_at > issued_at` constraint if capped to that day's closing time.
+- Files touched (branch name): `docs/OPEN_QUESTIONS.md`, `docs/HANDOFF.md` (`task/T-06`).
+- What I think is wrong: The required calculator cannot honour opening hours and produce unambiguous valid due dates for these cases without a business decision. Open question 9 records the decisions needed; no implementation or tests were changed.
