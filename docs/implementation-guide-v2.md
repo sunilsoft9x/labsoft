@@ -174,6 +174,7 @@ CREATE TABLE staff_lab_roles (
   user_id uuid NOT NULL REFERENCES staff_users(id) ON DELETE CASCADE,
   lab_id uuid NOT NULL REFERENCES labs(id) ON DELETE CASCADE,
   role text NOT NULL CHECK (role IN ('LabIncharge','LabInstructor','LabAttendant')),
+  absent_until timestamptz,
   PRIMARY KEY (user_id, lab_id)
 );
 CREATE TABLE staff_permission_overrides (
@@ -282,6 +283,7 @@ CREATE TABLE issues (
   status text NOT NULL CHECK (status IN ('Requested','Approved','Rejected','Cancelled','Issued','PartiallyReturned','Closed')),
   identification_method text CHECK (identification_method IN ('IdCardScan','RollNoTyped')),
   requested_by uuid REFERENCES staff_users(id), approved_by uuid REFERENCES staff_users(id),
+  is_fallback boolean NOT NULL DEFAULT false,
   issued_by uuid REFERENCES staff_users(id),
   requested_at timestamptz, approved_at timestamptz, issued_at timestamptz,
   due_at timestamptz, closed_at timestamptz,
@@ -565,22 +567,26 @@ public interface IPermissionService {
     // Effective = role defaults + grants - denials. Cached 60 s per (user, lab).
     // A DepartmentHead gets the DepartmentHead column of the matrix for every lab in their department.
     Task<bool> HasAsync(Guid userId, Guid labId, Perm perm, CancellationToken ct = default);
+    Task<PermissionDecision> DecideAsync(Guid userId, Guid labId, Perm perm, CancellationToken ct = default);
     Task<IReadOnlyList<Guid>> LabsAsync(Guid userId, CancellationToken ct = default);
 }
 
 public sealed class LabGuard(ICurrentUser me, IPermissionService perms)
 {
     // Call AFTER loading the resource. The lab id always comes from the database row.
-    public async Task RequireAsync(Guid resourceLabId, Perm perm)
+    public async Task<bool> RequireAsync(Guid resourceLabId, Perm perm)
     {
         if (me.IsStudent) throw new ForbiddenException();
-        if (me.IsSuperAdmin) return;
-        if (!await perms.HasAsync(me.UserId, resourceLabId, perm)) throw new ForbiddenException();
-        // Fallback approvals by a DepartmentHead are allowed by HasAsync only when the lab has no
-        // active Incharge or all Incharges are marked absent; the caller records IsFallback = true.
+        var decision = await perms.DecideAsync(me.UserId, resourceLabId, perm);
+        if (!decision.Allowed) throw new ForbiddenException();
+        return decision.IsFallback; // The caller records this on the approval.
     }
 }
 ```
+
+`DecideAsync` checks current Incharge availability on each fallback action; this availability is not cached with the 60-second role/override snapshot. `RequireAsync` returns whether the action used Department Head fallback so an approval can persist `issues.is_fallback`. An Incharge is available only while active and with `absent_until` null or in the past.
+
+`PUT /api/labs/{labId}/staff/{userId}/absence` is available to the assigned Incharge for themselves, a Department Head of that lab's department, or a SuperAdmin. Its nullable UTC `until` value must be in the future and no more than 60 days ahead; every actual change writes an `admin_audit_log` row in the same transaction.
 
 Every handler follows the same shape: load the target row(s), call `LabGuard.RequireAsync(row.LabId, Perm.X)`, then act. For create operations where the lab is the parent (for example creating an issue), the lab id in the route is checked against the caller's assignments, and every referenced item and student is loaded and verified to belong to that lab. An Api.Tests suite enumerates every endpoint against every role and a foreign-lab user and asserts the expected 2xx/403 (Section 8).
 
