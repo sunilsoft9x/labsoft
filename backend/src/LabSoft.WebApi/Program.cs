@@ -1,5 +1,6 @@
 using LabSoft.Infrastructure.Persistence;
 using LabSoft.Infrastructure.Seeding;
+using LabSoft.WebApi.Middleware;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -21,15 +22,22 @@ if (seed)
     }
 }
 
-if (migrate || seed)
+var connectionString = builder.Configuration.GetConnectionString("Db");
+if (migrate || seed || !string.IsNullOrWhiteSpace(connectionString))
 {
     builder.Services.AddDbContext<AppDbContext>(options =>
     {
-        var connectionString = builder.Configuration.GetConnectionString("Db")
+        var configuredConnectionString = connectionString
             ?? throw new InvalidOperationException("ConnectionStrings:Db is required for database commands.");
 
-        options.UseNpgsql(connectionString).UseSnakeCaseNamingConvention();
+        options.UseNpgsql(configuredConnectionString).UseSnakeCaseNamingConvention();
     });
+
+    if (!migrate && !seed)
+    {
+        builder.Services.AddScoped<TxRunner>();
+        builder.Services.AddAuthentication();
+    }
 }
 
 var app = builder.Build();
@@ -69,6 +77,18 @@ if (seed)
 }
 
 app.MapGet("/health/live", () => Results.Ok(new { status = "ok" }));
+
+if (!migrate && !seed && !string.IsNullOrWhiteSpace(connectionString))
+{
+    app.UseAuthentication();
+    app.UseWhen(
+        context => !context.Request.Path.StartsWithSegments("/health"),
+        branch =>
+        {
+            branch.UseMiddleware<DbScopeMiddleware>();
+            branch.UseMiddleware<IdempotencyMiddleware>();
+        });
+}
 
 app.Run();
 
