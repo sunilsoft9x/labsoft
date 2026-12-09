@@ -218,6 +218,12 @@ Scope follows the hierarchy. SuperAdmin acts university-wide. A Department Head 
 - A Department Head's Fallback permission is *effective* for a lab only when that lab has no available Incharge at the moment of the action. The permission check (T-10) evaluates this at action time; the approving row records `is_fallback = true`.
 - `/api/me` (T-09) does not decide fallback. It returns, per lab, each permission key with a mode: `"full"`, `"view"` or `"fallback"`, taken from the role defaults and overrides. In T-09 only the role defaults of this matrix are needed (overrides arrive in T-10). The UI shows fallback actions only when the lab's `inchargeAvailable` flag (also returned per lab, computed from `absent_until`; until the column exists, treat every assigned Incharge as available) is false.
 
+**Courses, mappings and lab moves (decided 2026-12-09):**
+
+- A course belongs to one department (`courses.department_id`). A Department Head creates, edits and deactivates courses of their own department; a SuperAdmin can do so for any department.
+- A mapping belongs to the **lab**, not the course. Shared labs are normal (for example an ECE course using a CSE lab), so a lab may be mapped to any active course of any department. Mappings of a lab are created and removed by a Department Head of the **lab's** department or a SuperAdmin; the course's department is not asked. At most one mapping per lab is `is_primary`.
+- Moving a lab to another department is **SuperAdmin only** (it crosses two departments). The lab's course mappings, items, locations and staff assignments stay as they are; past issues and ledger rows keep their stored `department_id`. The move and the old/new department are written to `admin_audit_log`. A Department Head may only create labs in, and archive labs of, their own department.
+
 "Grantable" means off by default and can be enabled by the Lab Incharge for a specific person in that lab. An Incharge cannot grant a permission they do not hold, and cannot grant `issue.days.approve`, `incident.approve` or `po.approve` to anyone below Incharge: approvals keep a separation of duties between the person who records an event and the person who approves it. The same person can never both report and approve the same incident.
 
 ## 3.3 Override storage
