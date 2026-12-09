@@ -1,0 +1,12 @@
+# Open questions
+
+From the specification, section 9. Agents add new questions at the bottom; Sunil answers them.
+
+1. ID card barcode symbology and the exact value encoded (cards do carry barcodes). Check with five sample cards.
+2. Source and format of the student registry feed (proposed: nightly CSV from ERP).
+3. Is `chitkara.edu.in` managed in Cloudflare, or will a `labsoft` subzone be delegated? (Needed for the tunnel and the DNS-01 certificate.)
+4. Retention period for transaction records (proposed: 5 years).
+5. Escalation chain for Days overdue (proposed: day 3 Incharge, day 7 Department Head).
+6. Which backup destinations to enable (Google Drive, OneDrive, NAS) and who owns the service accounts.
+7. Who is in the Cloudflare Access staff group (free plan: up to 50 users).
+8. Current list of departments and which labs belong to each.
