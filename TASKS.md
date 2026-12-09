@@ -44,7 +44,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   As in Guide 4.4 "LedgerWriter". Only this class changes item quantities.
   Done when: integration tests show each call writes one ledger row with correct before/after values and a valid hash chain; a negative-available attempt throws and rolls back.
 
-- [ ] **T-08 Transaction runner, RLS scope and idempotency middleware** · Tool: Copilot · Depends: T-04 · Risk: High
+- [x] **T-08 Transaction runner, RLS scope and idempotency middleware** · Tool: Copilot · Depends: T-04 · Risk: High
   `TxRunner` (READ COMMITTED, retry on 40001/40P01 up to 3 times), `DbScopeMiddleware` (sets `app.lab_ids` transaction-locally from assignments incl. Department Head departments), `IdempotencyMiddleware`.
   Done when: tests show a repeated Idempotency-Key returns the same response and writes nothing new; pooled connections never carry a previous request's lab scope.
 

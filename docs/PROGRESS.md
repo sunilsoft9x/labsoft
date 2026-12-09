@@ -12,3 +12,4 @@
 | 2026-12-09 | T-06 | Copilot | Added pure stock arithmetic, working-hours due dates and extensions, issue lifecycle, and FsCheck conservation tests |
 | 2026-12-09 | T-07 | Copilot | Added shared LedgerWriter with StockMath bounds checks and per-item hash chains; verified PostgreSQL 18 success and rollback paths |
 | 2026-12-09 | T-07 | Copilot | Fixed same-transaction hash chaining from tracked Added rows, documented caller row-lock ownership, and verified three mutations before one save |
+| 2026-12-09 | T-08 | Copilot | Added READ COMMITTED transaction retries, transaction-local lab/Department Head RLS scope and idempotent response replay; verified PostgreSQL 18 integration and full fast suite |
