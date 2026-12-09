@@ -29,8 +29,11 @@ public sealed class AuthenticationTests : IAsyncLifetime
     private readonly RSA rsa = RSA.Create(2048);
     private readonly Guid staffId = Guid.CreateVersion7();
     private readonly Guid headId = Guid.CreateVersion7();
+    private readonly Guid observerId = Guid.CreateVersion7();
     private readonly Guid labId = Guid.CreateVersion7();
     private readonly Guid departmentId = Guid.CreateVersion7();
+    private readonly Guid studentId = Guid.CreateVersion7();
+    private readonly Guid issueId = Guid.CreateVersion7();
     private WebApplicationFactory<Program> factory = null!;
     private string ownerConnection = null!;
 
@@ -48,9 +51,29 @@ public sealed class AuthenticationTests : IAsyncLifetime
             db.Labs.Add(new Lab { Id = labId, DepartmentId = departmentId, Code = "TEST-LAB", ShortCode = "T", Name = "Test lab", Location = "Test" });
             db.StaffUsers.AddRange(
                 new StaffUser { Id = staffId, Email = "staff@chitkara.edu.in", FullName = "Staff" },
-                new StaffUser { Id = headId, Email = "head@chitkara.edu.in", FullName = "Head" });
+                new StaffUser { Id = headId, Email = "head@chitkara.edu.in", FullName = "Head" },
+                new StaffUser { Id = observerId, Email = "observer@chitkara.edu.in", FullName = "Observer" });
             db.StaffLabRoles.Add(new StaffLabRole { UserId = staffId, LabId = labId, Role = LabRole.LabIncharge });
             db.StaffDepartmentRoles.Add(new StaffDepartmentRole { UserId = headId, DepartmentId = departmentId, Role = DepartmentRole.DepartmentHead });
+            db.Students.Add(new Student
+            {
+                Id = studentId,
+                RollNo = "2110999999",
+                Email = "student@chitkara.edu.in",
+                FullName = "Test Student",
+                Program = "Test",
+                Batch = "2026"
+            });
+            db.Issues.Add(new Issue
+            {
+                Id = issueId,
+                LabId = labId,
+                DepartmentId = departmentId,
+                StudentId = studentId,
+                IssueType = IssueType.Days,
+                Status = IssueStatus.Requested,
+                RequestedBy = staffId
+            });
             await db.SaveChangesAsync();
         }
 
@@ -158,6 +181,63 @@ public sealed class AuthenticationTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.TooManyRequests, (await Login(client, IssueToken())).StatusCode);
     }
 
+    [Fact]
+    public async Task InchargeAbsence_AuthorizesDepartmentHeadAuditsChangesAndUpdatesAvailability()
+    {
+        using var client = CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await Login(client, IssueToken(email: "head@chitkara.edu.in"))).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await ApproveIssueAsync(client, "head-approve-while-incharge-available")).StatusCode);
+
+        var absentUntil = DateTimeOffset.UtcNow.AddDays(1);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await SetAbsenceAsync(client, "head-set-absence", absentUntil)).StatusCode);
+        var me = await client.GetFromJsonAsync<MeResponse>("/api/me");
+        Assert.False(Assert.Single(me!.Labs).InchargeAvailable);
+
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await ApproveIssueAsync(client, "head-approve-as-fallback")).StatusCode);
+        await using (var db = NewOwnerContext())
+        {
+            var issue = await db.Issues.AsNoTracking().SingleAsync(record => record.Id == issueId);
+            Assert.Equal(IssueStatus.Approved, issue.Status);
+            Assert.Equal(headId, issue.ApprovedBy);
+            Assert.True(issue.IsFallback);
+
+            var audit = await db.AdminAuditLog.AsNoTracking()
+                .Where(entry => entry.ActorId == headId && entry.EntityId == staffId)
+                .OrderBy(entry => entry.Sequence)
+                .ToListAsync();
+            var entry = Assert.Single(audit);
+            Assert.Equal("InchargeAbsenceChanged", entry.Action);
+            Assert.Equal("staff_lab_roles", entry.Entity);
+            Assert.Equal(staffId, entry.EntityId);
+            Assert.Equal(
+                absentUntil.ToUnixTimeMilliseconds(),
+                new DateTimeOffset(entry.After!.RootElement.GetProperty("absentUntil").GetDateTime()).ToUnixTimeMilliseconds());
+        }
+
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await SetAbsenceAsync(client, "head-invalid-absence", DateTimeOffset.UtcNow.AddDays(61))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await SetAbsenceAsync(client, "head-clear-absence", null)).StatusCode);
+        me = await client.GetFromJsonAsync<MeResponse>("/api/me");
+        Assert.True(Assert.Single(me!.Labs).InchargeAvailable);
+
+        await using (var db = NewOwnerContext())
+        {
+            Assert.Equal(2, await db.AdminAuditLog.AsNoTracking()
+                .CountAsync(entry => entry.ActorId == headId && entry.EntityId == staffId));
+        }
+
+        using var observer = CreateClient();
+        Assert.Equal(HttpStatusCode.OK,
+            (await Login(observer, IssueToken(email: "observer@chitkara.edu.in", subject: "observer-subject"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await SetAbsenceAsync(observer, "observer-set-absence", absentUntil)).StatusCode);
+    }
+
     private HttpClient CreateClient() => factory.CreateClient(new WebApplicationFactoryClientOptions
     {
         BaseAddress = new Uri("https://localhost"),
@@ -170,6 +250,30 @@ public sealed class AuthenticationTests : IAsyncLifetime
 
     private static Task<HttpResponseMessage> Login(HttpClient client, string token) =>
         client.PostAsJsonAsync("/api/auth/google", new { idToken = token });
+
+    private async Task<HttpResponseMessage> SetAbsenceAsync(
+        HttpClient client,
+        string idempotencyKey,
+        DateTimeOffset? until)
+    {
+        var antiforgery = await client.GetFromJsonAsync<AntiforgeryResponse>("/api/antiforgery");
+        var request = new HttpRequestMessage(HttpMethod.Put, $"/api/labs/{labId}/staff/{staffId}/absence")
+        {
+            Content = JsonContent.Create(new { until })
+        };
+        request.Headers.Add("X-CSRF-TOKEN", antiforgery!.RequestToken);
+        request.Headers.Add("Idempotency-Key", idempotencyKey);
+        return await client.SendAsync(request);
+    }
+
+    private async Task<HttpResponseMessage> ApproveIssueAsync(HttpClient client, string idempotencyKey)
+    {
+        var antiforgery = await client.GetFromJsonAsync<AntiforgeryResponse>("/api/antiforgery");
+        var request = new HttpRequestMessage(HttpMethod.Post, $"/api/issue-requests/{issueId}/approve");
+        request.Headers.Add("X-CSRF-TOKEN", antiforgery!.RequestToken);
+        request.Headers.Add("Idempotency-Key", idempotencyKey);
+        return await client.SendAsync(request);
+    }
 
     private string IssueToken(
         string email = "staff@chitkara.edu.in", string subject = "subject-one", string hostedDomain = "chitkara.edu.in",
