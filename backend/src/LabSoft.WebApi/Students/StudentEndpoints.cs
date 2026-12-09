@@ -160,6 +160,14 @@ public static class StudentEndpoints
         {
             return TypedResults.BadRequest(new { title = "notifyPrefs must be a JSON object." });
         }
+        if (request.NotifyPrefs.ValueKind == JsonValueKind.Object &&
+            request.NotifyPrefs.EnumerateObject().Any(property =>
+                property.Name is not ("predue" or "receipts") ||
+                property.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False)))
+        {
+            return TypedResults.BadRequest(
+                new { title = "notifyPrefs may contain only boolean 'predue' and 'receipts' values." });
+        }
 
         var student = await db.Students
             .SingleOrDefaultAsync(record => record.Id == studentId && record.IsActive, cancellationToken);
@@ -175,7 +183,12 @@ public static class StudentEndpoints
 
         if (request.NotifyPrefs.ValueKind == JsonValueKind.Object)
         {
-            student.NotifyPrefs = JsonDocument.Parse(request.NotifyPrefs.GetRawText());
+            var currentPrefs = student.NotifyPrefs.RootElement;
+            student.NotifyPrefs = JsonSerializer.SerializeToDocument(new
+            {
+                predue = PatchedPreference(request.NotifyPrefs, currentPrefs, "predue"),
+                receipts = PatchedPreference(request.NotifyPrefs, currentPrefs, "receipts")
+            });
         }
 
         student.UpdatedAt = DateTime.UtcNow;
@@ -210,8 +223,14 @@ public static class StudentEndpoints
 
     private static StudentProfileResponse Profile(
         Student student,
-        IReadOnlyList<StudentHoldResponse> holds) =>
-        new(
+        IReadOnlyList<StudentHoldResponse> holds)
+    {
+        var notifyPrefs = student.NotifyPrefs.RootElement;
+        var predue = ReadPreference(notifyPrefs, "predue");
+        var receipts = ReadPreference(notifyPrefs, "receipts");
+        var effectivePrefs = JsonSerializer.SerializeToElement(new { predue, receipts });
+
+        return new(
             student.Id,
             student.RollNo,
             student.Email,
@@ -220,6 +239,19 @@ public static class StudentEndpoints
             student.Batch,
             student.Semester,
             student.Phone,
-            student.NotifyPrefs.RootElement.Clone(),
+            effectivePrefs,
             holds);
+    }
+
+    private static bool PatchedPreference(JsonElement patch, JsonElement current, string name) =>
+        patch.TryGetProperty(name, out var value)
+            ? value.GetBoolean()
+            : ReadPreference(current, name);
+
+    private static bool ReadPreference(JsonElement preferences, string name) =>
+        preferences.ValueKind == JsonValueKind.Object &&
+        preferences.TryGetProperty(name, out var value) &&
+        value.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? value.GetBoolean()
+            : true;
 }

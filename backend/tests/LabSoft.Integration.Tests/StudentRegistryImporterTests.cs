@@ -48,7 +48,9 @@ public sealed class StudentRegistryImporterTests
             "2110999001,updated@chitkara.edu.in,Updated Name,New Program,2026,6\n" +
             "2110999003,new@chitkara.edu.in,New Student,New Program,2027,\n");
 
-        var result = await new StudentRegistryImporter(db).ImportAsync(csv);
+        var result = await new StudentRegistryImporter(db).ImportAsync(
+            csv,
+            allowMassDeactivation: true);
 
         Assert.Equal(new StudentRegistryImportResult(1, 1, 1), result);
         var updated = await db.Students.AsNoTracking().SingleAsync(student => student.Id == existingId);
@@ -98,6 +100,58 @@ public sealed class StudentRegistryImporterTests
 
         Assert.True(await db.Students.AsNoTracking().AnyAsync(record => record.Id == student.Id && record.IsActive));
         Assert.Equal(1, await db.Students.CountAsync());
+    }
+
+    [Fact]
+    public async Task MassDeactivation_RequiresExplicitOptionAndLeavesDatabaseUnchangedWhenRefused()
+    {
+        await using var postgres = await StartPostgresAsync();
+        await using var db = CreateDbContext(postgres.GetConnectionString());
+        await db.Database.MigrateAsync();
+
+        var students = Enumerable.Range(0, 10)
+            .Select(index => new Student
+            {
+                RollNo = $"2110999{index:D3}",
+                Email = $"student{index}@chitkara.edu.in",
+                FullName = $"Student {index}",
+                Program = "Program",
+                Batch = "2026"
+            })
+            .ToArray();
+        db.Students.AddRange(students);
+        await db.SaveChangesAsync();
+
+        var csvContents = "roll_no,email,full_name,program,batch,semester\n" +
+            string.Join('\n', Enumerable.Range(0, 8).Select(index =>
+                $"2110999{index:D3},student{index}@chitkara.edu.in," +
+                $"{(index == 0 ? "Changed Name" : $"Student {index}")},Program,2026,1"));
+        await using var csv = Csv(csvContents);
+
+        var defaultOptions = StudentRegistryImportOptions.Parse(["--csv", "truncated.csv"]);
+        Assert.False(defaultOptions.AllowMassDeactivation);
+        var allowOptions = StudentRegistryImportOptions.Parse(
+            ["--allow-mass-deactivation", "--csv", "truncated.csv"]);
+        Assert.True(allowOptions.AllowMassDeactivation);
+
+        var exception = await Assert.ThrowsAsync<StudentRegistryImportException>(
+            () => new StudentRegistryImporter(db).ImportAsync(csv));
+        Assert.Contains("deactivate 2 of 10", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(10, await db.Students.AsNoTracking().CountAsync(student => student.IsActive));
+        Assert.Equal("Student 0",
+            await db.Students.AsNoTracking().Where(student => student.RollNo == "2110999000")
+                .Select(student => student.FullName).SingleAsync());
+
+        csv.Position = 0;
+        var result = await new StudentRegistryImporter(db).ImportAsync(
+            csv,
+            allowMassDeactivation: allowOptions.AllowMassDeactivation);
+
+        Assert.Equal(new StudentRegistryImportResult(0, 8, 2), result);
+        Assert.Equal(8, await db.Students.AsNoTracking().CountAsync(student => student.IsActive));
+        Assert.Equal("Changed Name",
+            await db.Students.AsNoTracking().Where(student => student.RollNo == "2110999000")
+                .Select(student => student.FullName).SingleAsync());
     }
 
     private static async Task<PostgreSqlContainer> StartPostgresAsync()

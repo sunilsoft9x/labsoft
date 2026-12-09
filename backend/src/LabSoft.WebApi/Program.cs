@@ -194,7 +194,9 @@ if (importStudents)
     try
     {
         await using var csv = File.OpenRead(studentImportOptions!.CsvPath);
-        var result = await importer.ImportAsync(csv);
+        var result = await importer.ImportAsync(
+            csv,
+            allowMassDeactivation: studentImportOptions!.AllowMassDeactivation);
         Console.WriteLine(
             $"Student registry imported: {result.Added} added, {result.Updated} updated, {result.Deactivated} deactivated.");
     }

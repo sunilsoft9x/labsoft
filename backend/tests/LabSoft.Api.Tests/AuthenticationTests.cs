@@ -550,28 +550,39 @@ public sealed class AuthenticationTests : IAsyncLifetime
         Assert.Equal(studentId, profile.GetProperty("id").GetGuid());
         Assert.Equal("Test Student", profile.GetProperty("fullName").GetString());
         Assert.Equal(2, profile.GetProperty("activeHolds").GetArrayLength());
+        var defaultPrefs = profile.GetProperty("notifyPrefs");
+        Assert.True(defaultPrefs.GetProperty("predue").GetBoolean());
+        Assert.True(defaultPrefs.GetProperty("receipts").GetBoolean());
 
         var updated = await Mutate(client, HttpMethod.Patch, "/api/students/me", new
         {
             phone = "+919876543210",
-            notifyPrefs = new { email = false, sms = true },
+            notifyPrefs = new { predue = false, receipts = false },
             fullName = "Attempted Name Change",
             isActive = false
         });
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        var updatedProfile = await updated.Content.ReadFromJsonAsync<StudentProfileResponse>();
+        Assert.NotNull(updatedProfile);
+        Assert.False(updatedProfile.NotifyPrefs.GetProperty("predue").GetBoolean());
+        Assert.False(updatedProfile.NotifyPrefs.GetProperty("receipts").GetBoolean());
 
         await using var verify = NewOwnerContext();
         var student = await verify.Students.AsNoTracking().SingleAsync(record => record.Id == studentId);
         Assert.Equal("+919876543210", student.Phone);
-        Assert.False(student.NotifyPrefs.RootElement.GetProperty("email").GetBoolean());
-        Assert.True(student.NotifyPrefs.RootElement.GetProperty("sms").GetBoolean());
+        Assert.False(student.NotifyPrefs.RootElement.GetProperty("predue").GetBoolean());
+        Assert.False(student.NotifyPrefs.RootElement.GetProperty("receipts").GetBoolean());
         Assert.Equal("Test Student", student.FullName);
         Assert.True(student.IsActive);
 
         Assert.Equal(HttpStatusCode.BadRequest,
             (await Mutate(client, HttpMethod.Patch, "/api/students/me", new { phone = "12345" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest,
-            (await Mutate(client, HttpMethod.Patch, "/api/students/me", new { notifyPrefs = "all" })).StatusCode);
+            (await Mutate(client, HttpMethod.Patch, "/api/students/me",
+                new { notifyPrefs = new { overdue = false } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await Mutate(client, HttpMethod.Patch, "/api/students/me",
+                new { notifyPrefs = new { predue = "false" } })).StatusCode);
     }
 
     [Fact]

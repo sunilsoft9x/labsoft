@@ -18,7 +18,8 @@ public sealed class StudentRegistryImporter(AppDbContext db)
 
     public async Task<StudentRegistryImportResult> ImportAsync(
         Stream csvStream,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool allowMassDeactivation = false)
     {
         ArgumentNullException.ThrowIfNull(csvStream);
         var imported = await ReadCsvAsync(csvStream, cancellationToken);
@@ -34,6 +35,9 @@ public sealed class StudentRegistryImporter(AppDbContext db)
         var students = await db.Students.ToListAsync(cancellationToken);
         var existingByRoll = students.ToDictionary(student => student.RollNo, StringComparer.Ordinal);
         var importedRolls = imported.Select(student => student.RollNo).ToHashSet(StringComparer.Ordinal);
+        var activeCount = students.LongCount(student => student.IsActive);
+        var deactivated = students.Count(student =>
+            student.IsActive && !importedRolls.Contains(student.RollNo));
         var emailOwners = students
             .GroupBy(student => student.Email, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
@@ -54,6 +58,13 @@ public sealed class StudentRegistryImporter(AppDbContext db)
                 throw new StudentRegistryImportException(
                     $"Email '{record.Email}' is already assigned to roll number '{owner.RollNo}'.");
             }
+        }
+
+        if (!allowMassDeactivation && (deactivated > activeCount / 10 || deactivated > 200))
+        {
+            throw new StudentRegistryImportException(
+                $"Import would deactivate {deactivated} of {activeCount} active students, exceeding the safe limit. " +
+                "Pass '--allow-mass-deactivation' to explicitly allow this import.");
         }
 
         var now = DateTime.UtcNow;
@@ -91,12 +102,10 @@ public sealed class StudentRegistryImporter(AppDbContext db)
             }
         }
 
-        var deactivated = 0;
         foreach (var student in students.Where(student => student.IsActive && !importedRolls.Contains(student.RollNo)))
         {
             student.IsActive = false;
             student.UpdatedAt = now;
-            deactivated++;
         }
 
         await db.SaveChangesAsync(cancellationToken);
