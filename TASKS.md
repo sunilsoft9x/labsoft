@@ -60,7 +60,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   CRUD and archive for departments and labs, move lab to another department, courses and mappings, lab settings (Guide 4.7, 4.10).
   Done when: archiving a department with active labs returns 409; a Department Head can create a lab only in their own department; moving a lab keeps old issues and ledger rows under the old `department_id`.
 
-- [ ] **T-12 Students: registry import, lookup, self profile** · Tool: Copilot · Depends: T-10
+- [x] **T-12 Students: registry import, lookup, self profile** · Tool: Copilot · Depends: T-10
   CSV import job (upsert by roll number, deactivate missing), `GET /api/students/lookup`, `GET/PATCH /api/students/me`, holds read model.
   Done when: tests cover import add/update/deactivate; lookup requires staff and is rate-limited; students can change only phone and notification preferences.
 

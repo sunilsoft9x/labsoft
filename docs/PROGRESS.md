@@ -18,3 +18,5 @@
 | 2026-12-09 | T-10 | Copilot | Added permission defaults/overrides with 60 s cache, LabGuard, Incharge absence auditing and action-time fallback approval recording; verified PostgreSQL 18 tests and the full fast suite |
 | 2026-12-09 | T-18 | Antigravity | Added React 19 router/shell, fetch API client (cookies, CSRF, Idempotency-Key), thousandths decimal helper, role-aware /api/me navigation, guarded DevIdentityProvider, and verified browser login against dev backend |
 | 2026-12-09 | T-11 | Copilot | Added department, lab, course, mapping and settings APIs with audited moves, empty-lab archival and PostgreSQL 18 authorization and history tests; full fast suite passed |
+| 2026-12-10 | T-12 | Copilot | Added transactional student registry CSV import, rate-limited staff lookup, student self-profile editing and own-hold RLS; PostgreSQL 18 tests and full fast suite passed |
+| 2026-12-10 | T-12 | Copilot | Addressed PR review: guarded mass deactivation with explicit override and constrained notification preferences to `predue`/`receipts` defaults |

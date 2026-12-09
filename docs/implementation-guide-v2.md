@@ -405,7 +405,7 @@ CREATE POLICY lab_scope ON items
 
 `app.lab_ids` contains the labs the caller is assigned to plus every active lab of each department where the caller is DepartmentHead.
 
-The API sets these with `SELECT set_config('app.lab_ids', @ids, true)` at the start of each request transaction (transaction-local, so pooled connections never leak a previous caller's scope). Background jobs and SuperAdmin set `app.bypass_rls`. Students query only through endpoints that filter by `student_id` from the session.
+The API sets these with `SELECT set_config('app.lab_ids', @ids, true)` at the start of each request transaction (transaction-local, so pooled connections never leak a previous caller's scope). Background jobs and SuperAdmin set `app.bypass_rls`. Student requests also set `app.student_id` from the active session; the `student_holds` policy permits that student to read only their own rows, while its write check continues to require staff lab scope or bypass. Student endpoints still filter by `student_id` from the session.
 
 ## 3.3 Seed data
 
@@ -880,10 +880,19 @@ Note: `ExecuteSql` in `Enqueue` runs immediately on the open transaction, so it 
 | POST | /api/admin/backup-status | Backup host token | { destination, ok, sizeBytes, error? } | 204 |
 | POST | /api/labs/{labId}/archive | LabsManage | { disposal: transfer \| writeoff, targetLabId? } | 200 (409 if open issues or incidents) |
 | POST | /api/labs/{labId}/merge-into/{targetLabId} | LabsManage |  | 200 (transfers stock and locations, archives source) |
+
 | POST | /api/transfers | Incharge of both labs or SuperAdmin | { fromItemId, toLabId, qty \| assetUnitId, reason } | 201 |
 | PUT | /api/labs/{labId}/settings | SettingsEdit | Settings | 200 |
 | GET | /api/labs/{labId}/settings | Staff with access to lab |  | Lab settings, or global defaults |
 | PUT | /api/labs/{labId}/staff/{userId} | StaffManage | { role, overrides } | 200 |
+
+#### Student self-profile (`/api/students/me`)
+
+`GET` returns `notifyPrefs` with `predue` and `receipts` booleans; missing preferences default to `true`. `PATCH` may update either key (or both), and each value must be boolean. Unknown keys and non-boolean values return 400. Omitted keys keep their current effective value. Overdue notices are always sent and cannot be disabled.
+
+#### Student registry CSV
+
+Run `dotnet run --project backend/src/LabSoft.WebApi -- students import --csv <path>` to import a complete registry snapshot. The CSV header must contain exactly `roll_no,email,full_name,program,batch,semester` (columns may be reordered); semester may be blank. The importer validates the entire file before applying it in one serializable transaction, upserts by roll number, activates imported students, and deactivates active students absent from the snapshot. It preserves student-managed phone/notification preferences and Google account bindings. By default, it refuses to deactivate more than 10% of active students or more than 200 students, whichever limit is lower. The operator must explicitly pass `--allow-mass-deactivation` to override this guard.
 
 Errors use RFC 9457 ProblemDetails. Domain rule violations return 409 or 422 with a message suitable for the counter screen. All mutating requests from the web client carry the `X-CSRF-TOKEN` header and an `Idempotency-Key`.
 

@@ -1,11 +1,13 @@
 using LabSoft.Application.Authorization;
 using LabSoft.Infrastructure.Authorization;
 using LabSoft.Infrastructure.Persistence;
+using LabSoft.Infrastructure.Registry;
 using LabSoft.Infrastructure.Seeding;
 using LabSoft.WebApi.Authorization;
 using LabSoft.WebApi.Authentication;
 using LabSoft.WebApi.Middleware;
 using LabSoft.WebApi.Organization;
+using LabSoft.WebApi.Students;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
@@ -18,7 +20,11 @@ var builder = WebApplication.CreateBuilder(args);
 
 var migrate = args.Length > 0 && string.Equals(args[0], "migrate", StringComparison.OrdinalIgnoreCase);
 var seed = args.Length > 0 && string.Equals(args[0], "seed", StringComparison.OrdinalIgnoreCase);
+var importStudents = args.Length > 1 &&
+    string.Equals(args[0], "students", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "import", StringComparison.OrdinalIgnoreCase);
 SeedCommandOptions? seedOptions = null;
+StudentRegistryImportOptions? studentImportOptions = null;
 if (seed)
 {
     try
@@ -26,6 +32,19 @@ if (seed)
         seedOptions = SeedCommandOptions.Parse(args.Skip(1).ToArray());
     }
     catch (SeedException exception)
+    {
+        Console.Error.WriteLine(exception.Message);
+        Environment.ExitCode = 1;
+        return;
+    }
+}
+if (importStudents)
+{
+    try
+    {
+        studentImportOptions = StudentRegistryImportOptions.Parse(args.Skip(2).ToArray());
+    }
+    catch (StudentRegistryImportException exception)
     {
         Console.Error.WriteLine(exception.Message);
         Environment.ExitCode = 1;
@@ -43,7 +62,7 @@ static string RequireConnectionString(IServiceProvider services) =>
     builder.Services.AddDbContext<AppDbContext>((services, options) =>
         options.UseNpgsql(RequireConnectionString(services)).UseSnakeCaseNamingConvention());
 
-    if (!migrate && !seed)
+    if (!migrate && !seed && !importStudents)
     {
         builder.Services.AddScoped<TxRunner>();
         builder.Services.AddScoped<IMeService, MeService>();
@@ -114,13 +133,21 @@ static string RequireConnectionString(IServiceProvider services) =>
                     Window = TimeSpan.FromMinutes(1),
                     QueueLimit = 0
                 }));
+            options.AddPolicy("student-lookup", context => RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 10,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                }));
         });
     }
 }
 
 var app = builder.Build();
 
-if (!migrate && !seed)
+if (!migrate && !seed && !importStudents)
 {
     app.ValidateDiscoveryUrl();
 }
@@ -159,6 +186,29 @@ if (seed)
     return;
 }
 
+if (importStudents)
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var importer = new StudentRegistryImporter(db);
+    try
+    {
+        await using var csv = File.OpenRead(studentImportOptions!.CsvPath);
+        var result = await importer.ImportAsync(
+            csv,
+            allowMassDeactivation: studentImportOptions!.AllowMassDeactivation);
+        Console.WriteLine(
+            $"Student registry imported: {result.Added} added, {result.Updated} updated, {result.Deactivated} deactivated.");
+    }
+    catch (StudentRegistryImportException exception)
+    {
+        Console.Error.WriteLine($"Student registry import failed: {exception.Message}");
+        Environment.ExitCode = 1;
+    }
+
+    return;
+}
+
 app.MapGet("/health/live", () => Results.Ok(new { status = "ok" }));
 
 if (!migrate && !seed)
@@ -180,6 +230,7 @@ if (!migrate && !seed)
     app.MapPermissionEndpoints();
     app.MapIssueApprovalEndpoints();
     app.MapOrganizationEndpoints();
+    app.MapStudentEndpoints();
 }
 
 app.Run();
