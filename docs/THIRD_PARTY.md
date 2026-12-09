@@ -1,0 +1,30 @@
+# Third-Party Dependencies
+
+Every external package and tool used by LabSoft must use an approved open-source licence (`MIT`, `Apache-2.0`, `BSD`, `ISC`, `PostgreSQL`, or `LGPL` used unmodified as a library). No commercial, licence-key, or revenue-gated dependencies are permitted.
+
+## Backend (.NET 10, pinned in `backend/Directory.Packages.props`)
+
+| Package | Version | Licence | Purpose |
+| --- | --- | --- | --- |
+| `Microsoft.AspNetCore.Mvc.Testing` | `10.0.14` | MIT | In-process `WebApplicationFactory` host for API tests |
+| `Microsoft.NET.Test.Sdk` | `17.14.1` | MIT | .NET test platform runner host |
+| `xunit` | `2.9.3` | Apache-2.0 | Unit, integration, and API test framework |
+| `xunit.runner.visualstudio` | `3.1.4` | Apache-2.0 | xUnit VSTest adapter for `dotnet test` |
+| `coverlet.collector` | `6.0.4` | MIT | Code coverage collector |
+
+## Frontend (Node / npm, locked in `frontend/package-lock.json`)
+
+| Package | Version | Licence | Purpose |
+| --- | --- | --- | --- |
+| `react` | `19.3.1` | MIT | UI component library |
+| `react-dom` | `19.3.1` | MIT | React DOM renderer |
+| `vite` | `6.4.6` | MIT | Frontend build tool and dev server |
+| `@vitejs/plugin-react` | `4.7.0` | MIT | React Fast Refresh and JSX transform for Vite |
+| `typescript` | `5.9.3` | Apache-2.0 | Static type checking |
+| `@types/react` | `19.3.3` | MIT | TypeScript definitions for React |
+| `@types/react-dom` | `19.3.0` | MIT | TypeScript definitions for React DOM |
+| `tailwindcss` | `4.3.5` | MIT | Utility-first CSS framework |
+| `@tailwindcss/vite` | `4.3.5` | MIT | Vite plugin for Tailwind CSS v4 |
+| `vitest` | `3.2.7` | MIT | Frontend unit/component test runner |
+| `jsdom` | `26.1.0` | MIT | DOM environment for Vitest |
+| `@testing-library/react` | `16.3.3` | MIT | React component testing utilities |

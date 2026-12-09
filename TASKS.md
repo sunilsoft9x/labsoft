@@ -14,7 +14,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
 
 ## Phase 0: Foundations
 
-- [ ] **T-01 Repository skeleton** · Tool: Antigravity · Depends: none
+- [x] **T-01 Repository skeleton** · Tool: Antigravity · Depends: none
   Create the layout in Guide 2: `backend/` solution with Domain, Application, Infrastructure, WebApi projects and three test projects; `frontend/` (Vite React TS); `mobile/` (empty placeholder); `nginx/`, `ops/`, `scripts/`, `e2e/`. Add `Directory.Packages.props` (central package management, .NET 10), `.editorconfig`, `.gitignore`, `docs/THIRD_PARTY.md`.
   Done when: `dotnet build backend/LabSoft.sln -warnaserror` and `npm --prefix frontend run build` both succeed; empty test projects run.
 
