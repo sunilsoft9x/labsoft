@@ -22,6 +22,10 @@ X-CSRF-TOKEN: <request-token>
 @labId = 00000000-0000-0000-0000-000000000003
 @courseId = 00000000-0000-0000-0000-000000000004
 @userId = 00000000-0000-0000-0000-000000000005
+@itemId = 00000000-0000-0000-0000-000000000006
+@itemSku = ADAPTER-1
+@assetTag = DSO-TEK-0007
+@locationCode = IOT01-ALM01-SHF02-BOX04
 @csrf = <request-token>
 
 ### List departments
@@ -142,3 +146,55 @@ Content-Type: application/json
 
 { "hourlyDefaultMin": 120, "hourlyMaxExtensionMin": 60, "daysDefault": 7, "daysMax": 60,
   "openTime": "09:00:00", "closeTime": "17:00:00", "workingDays": [1, 2, 3, 4, 5, 6] }
+
+### Scan an item label
+GET {{baseUrl}}/api/labs/{{labId}}/scan/LS1:I:{{itemSku}}
+
+### Scan a serialised asset label
+GET {{baseUrl}}/api/labs/{{labId}}/scan/LS1:A:{{assetTag}}
+
+### Scan a storage location label
+GET {{baseUrl}}/api/labs/{{labId}}/scan/LS1:L:{{locationCode}}
+
+### Scan a student ID-card barcode value or typed roll number
+GET {{baseUrl}}/api/labs/{{labId}}/scan/2110999999
+
+### Scan a non-visible item (returns 404)
+GET {{baseUrl}}/api/labs/{{labId}}/scan/LS1:I:FOREIGN-SKU
+
+### List items
+GET {{baseUrl}}/api/labs/{{labId}}/items?search=adapter
+
+### Get an item
+GET {{baseUrl}}/api/labs/{{labId}}/items/{{itemId}}
+
+### Create an item
+POST {{baseUrl}}/api/labs/{{labId}}/items
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: item-create-1
+Content-Type: application/json
+
+{ "sku": "ADAPTER-1", "name": "USB-C adapter", "description": null, "category": "Adapters",
+  "kind": "Returnable", "tracking": "Bulk", "unitCode": "pcs", "locationId": null,
+  "minThreshold": 0, "batchNo": null, "expiryDate": null }
+
+### Update an item
+PUT {{baseUrl}}/api/labs/{{labId}}/items/{{itemId}}
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: item-update-1
+Content-Type: application/json
+
+{ "sku": "ADAPTER-1", "name": "USB-C adapter", "description": "Updated description", "category": "Adapters",
+  "kind": "Returnable", "tracking": "Bulk", "unitCode": "pcs", "locationId": null,
+  "minThreshold": 1, "batchNo": null, "expiryDate": null }
+
+### Get storage locations as an almirah/shelf/box tree
+GET {{baseUrl}}/api/labs/{{labId}}/locations
+
+### Create an almirah
+POST {{baseUrl}}/api/labs/{{labId}}/locations
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: location-create-1
+Content-Type: application/json
+
+{ "level": "Almirah", "parentId": null, "code": "IOT01-ALM01", "description": "Electronics" }

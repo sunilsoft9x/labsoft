@@ -20,3 +20,5 @@
 | 2026-12-09 | T-11 | Copilot | Added department, lab, course, mapping and settings APIs with audited moves, empty-lab archival and PostgreSQL 18 authorization and history tests; full fast suite passed |
 | 2026-12-10 | T-12 | Copilot | Added transactional student registry CSV import, rate-limited staff lookup, student self-profile editing and own-hold RLS; PostgreSQL 18 tests and full fast suite passed |
 | 2026-12-10 | T-12 | Copilot | Addressed PR review: guarded mass deactivation with explicit override and constrained notification preferences to `predue`/`receipts` defaults |
+| 2026-12-10 | T-13 | Copilot | Added item and storage-location APIs, cost-aware typed scan resolution with lab isolation, OpenAPI docs, and PostgreSQL 18 API coverage; full fast suite passed |
+| 2026-12-10 | T-13 | Copilot | Addressed PR review: scoped scan resolution to readable labs, tested per-lab duplicate SKUs and cross-lab asset rejection, and aligned the spec and guide |
