@@ -416,6 +416,12 @@ A `labsoft seed --env dev` command (not a migration) inserts: departments derive
 
 Production uses the same command with `--env prod --labs labs.csv`, which seeds only the departments and labs listed in the CSV (`department_code, department_name, lab_code, lab_short_code, lab_name, location`), settings, units and the first SuperAdmin email, and refuses to run if those tables already contain data.
 
+Seed inputs (decided 2026-12-09, see HANDOFF T-05):
+
+- **Department mapping is data, not a requirement on the code.** Prod reads it only from the `labs.csv` the operator supplies. The repository ships `ops/seed/labs.sample.csv` with a *provisional* mapping, used by the dev seed and tests: `ECE` Electronics & Communication (LAB-IOT-01, LAB-VLSI-02, LAB-COMM-06, LAB-PE-07, LAB-PCB-05), `CSE` Computer Science (LAB-AI-04), `ME` Mechanical (LAB-ROB-03, LAB-MECH-08), `AS` Applied Sciences (LAB-CHEM-09, LAB-PHY-10). Locations are placeholders (`TBD`). The real mapping (Open Question 8) replaces this file before the production seed; no code changes.
+- **First SuperAdmin email:** `--superadmin-email <addr>`, falling back to configuration key `Seed:SuperAdminEmail` (env `Seed__SuperAdminEmail`). Required for `--env prod`; the command exits non-zero if it is missing, is not a valid address, or is not in the allowed Google domain (`chitkara.edu.in`, from the same setting the sign-in code uses). It inserts one `users` row with `IsSuperAdmin = true`, `GoogleSub = null` (bound at first sign-in, Guide 4.2), active. Dev seed uses `admin@chitkara.edu.in` unless the option is given.
+- `--labs` is required for `--env prod` and ignored for `--env dev` (dev always uses the sample file). CSV parsing: header row required, UTF-8, trimmed values, all six columns required, `lab_code` unique, `department_code` maps to exactly one `department_name`; any violation exits non-zero before writing anything (single transaction).
+
 # 4. Backend Implementation Blueprint (.NET 10)
 
 ## 4.1 Program.cs essentials
