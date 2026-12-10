@@ -245,6 +245,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.ToTable("items", t =>
             {
                 t.HasCheckConstraint("ck_items_min_threshold", "min_threshold >= 0");
+                t.HasCheckConstraint("ck_items_max_qty_per_student", "max_qty_per_student > 0");
                 t.HasCheckConstraint("ck_items_avg_unit_cost", "avg_unit_cost >= 0");
                 t.HasCheckConstraint("ck_qty", "available_qty >= 0 AND available_qty <= total_qty");
                 t.HasCheckConstraint(
@@ -263,6 +264,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.TotalQty).HasPrecision(12, 3);
             e.Property(x => x.AvailableQty).HasPrecision(12, 3);
             e.Property(x => x.MinThreshold).HasPrecision(12, 3);
+            e.Property(x => x.MaxQtyPerStudent).HasPrecision(12, 3);
             e.Property(x => x.TotalQty).HasDefaultValue(0m);
             e.Property(x => x.AvailableQty).HasDefaultValue(0m);
             e.Property(x => x.MinThreshold).HasDefaultValue(0m);

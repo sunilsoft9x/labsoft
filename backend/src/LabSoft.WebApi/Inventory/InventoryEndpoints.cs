@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using System.Text.Json;
 using LabSoft.Application.Authorization;
 using LabSoft.Domain;
 using LabSoft.Domain.Entities;
@@ -20,7 +21,8 @@ public sealed record ItemRequest(
     Guid? LocationId,
     decimal MinThreshold,
     string? BatchNo,
-    DateOnly? ExpiryDate);
+    DateOnly? ExpiryDate,
+    decimal? MaxQtyPerStudent = null);
 
 /// <summary>Fields that staff may set when creating a storage location.</summary>
 public sealed record StorageLocationRequest(
@@ -47,7 +49,8 @@ public sealed record ItemResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? AverageUnitCost,
     string? BatchNo,
     DateOnly? ExpiryDate,
-    bool IsActive);
+    bool IsActive,
+    decimal? MaxQtyPerStudent);
 
 /// <summary>A storage location and its active child locations.</summary>
 public sealed record StorageLocationResponse(
@@ -334,7 +337,8 @@ public static class InventoryEndpoints
                 canViewCost ? item.AverageUnitCost : null,
                 item.BatchNo,
                 item.ExpiryDate,
-                item.IsActive))
+                item.IsActive,
+                item.MaxQtyPerStudent))
             .ToListAsync(cancellationToken);
         return TypedResults.Ok<IReadOnlyList<ItemResponse>>(result);
     }
@@ -414,12 +418,17 @@ public static class InventoryEndpoints
             UnitCode = request.UnitCode!.Trim(),
             LocationId = request.LocationId,
             MinThreshold = request.MinThreshold,
+            MaxQtyPerStudent = request.MaxQtyPerStudent,
             BatchNo = request.BatchNo,
             ExpiryDate = request.ExpiryDate,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };
         db.Items.Add(item);
+        if (item.MaxQtyPerStudent is not null)
+        {
+            AuditLimit(db, currentUser.UserId, item, null, item.MaxQtyPerStudent);
+        }
         if (!await SaveUniqueAsync(db, cancellationToken))
         {
             return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "duplicate_sku");
@@ -488,6 +497,10 @@ public static class InventoryEndpoints
                 title: "item_classification_has_stock_history");
         }
 
+        if (item.MaxQtyPerStudent != request.MaxQtyPerStudent)
+        {
+            AuditLimit(db, currentUser.UserId, item, item.MaxQtyPerStudent, request.MaxQtyPerStudent);
+        }
         item.Sku = request.Sku!.Trim();
         item.Name = request.Name!.Trim();
         item.Description = request.Description;
@@ -497,6 +510,7 @@ public static class InventoryEndpoints
         item.UnitCode = request.UnitCode!.Trim();
         item.LocationId = request.LocationId;
         item.MinThreshold = request.MinThreshold;
+        item.MaxQtyPerStudent = request.MaxQtyPerStudent;
         item.BatchNo = request.BatchNo;
         item.ExpiryDate = request.ExpiryDate;
         item.UpdatedAt = DateTime.UtcNow;
@@ -591,6 +605,9 @@ public static class InventoryEndpoints
             !string.IsNullOrWhiteSpace(request.Name) &&
             !string.IsNullOrWhiteSpace(request.Category) &&
             request.MinThreshold >= 0 &&
+            (request.MaxQtyPerStudent is null || (request.MaxQtyPerStudent > 0 &&
+                request.MaxQtyPerStudent < 1_000_000_000m &&
+                decimal.Round(request.MaxQtyPerStudent.Value, 3) == request.MaxQtyPerStudent)) &&
             TryParseEnum(request.Kind, out kind) &&
             TryParseEnum(request.Tracking, out tracking) &&
             (tracking != ItemTracking.Serialised || (kind == ItemKind.Returnable && request.UnitCode == "pcs"));
@@ -688,7 +705,21 @@ public static class InventoryEndpoints
             canViewCost ? item.AverageUnitCost : null,
             item.BatchNo,
             item.ExpiryDate,
-            item.IsActive);
+            item.IsActive,
+            item.MaxQtyPerStudent);
+
+    private static void AuditLimit(AppDbContext db, Guid actorId, Item item, decimal? before, decimal? after)
+    {
+        db.AdminAuditLog.Add(new AdminAuditLogEntry
+        {
+            ActorId = actorId,
+            Action = "item.limit.update",
+            Entity = "item",
+            EntityId = item.Id,
+            Before = JsonSerializer.SerializeToDocument(new { item.LabId, maxQtyPerStudent = before }),
+            After = JsonSerializer.SerializeToDocument(new { item.LabId, maxQtyPerStudent = after })
+        });
+    }
 
     private static IReadOnlyList<StorageLocationResponse> BuildLocationTree(
         IReadOnlyList<StorageLocation> locations,

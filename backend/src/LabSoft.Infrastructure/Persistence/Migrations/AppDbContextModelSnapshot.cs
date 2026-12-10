@@ -696,6 +696,11 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("location_id");
 
+                    b.Property<decimal?>("MaxQtyPerStudent")
+                        .HasPrecision(12, 3)
+                        .HasColumnType("numeric(12,3)")
+                        .HasColumnName("max_qty_per_student");
+
                     b.Property<decimal>("MinThreshold")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(12, 3)
@@ -754,6 +759,8 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_items_avg_unit_cost", "avg_unit_cost >= 0");
 
                             t.HasCheckConstraint("ck_items_kind", "kind IN ('Consumable','Returnable')");
+
+                            t.HasCheckConstraint("ck_items_max_qty_per_student", "max_qty_per_student > 0");
 
                             t.HasCheckConstraint("ck_items_min_threshold", "min_threshold >= 0");
 

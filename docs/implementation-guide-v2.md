@@ -230,6 +230,7 @@ CREATE TABLE items (
   total_qty numeric(12,3) NOT NULL DEFAULT 0,
   available_qty numeric(12,3) NOT NULL DEFAULT 0,
   min_threshold numeric(12,3) NOT NULL DEFAULT 0 CHECK (min_threshold >= 0),
+  max_qty_per_student numeric(12,3) CHECK (max_qty_per_student > 0),  -- NULL = no limit (Spec 3.3)
   avg_unit_cost numeric(14,4) NOT NULL DEFAULT 0 CHECK (avg_unit_cost >= 0),
   batch_no text, expiry_date date,
   below_threshold_since timestamptz,          -- set/cleared when crossing; drives digest
@@ -628,11 +629,16 @@ public sealed class StockService(AppDbContext db, LabGuard guard, ICurrentUser m
         };
         db.Issues.Add(issue);
 
+        // Per-student limits (Spec 3.3): runs after the item locks, so concurrent issues serialise.
+        await IssueLimits.EnforceAsync(db, labId, student.Id, items.Values,
+            cmd.Lines.GroupBy(l => l.ItemId).ToDictionary(g => g.Key, g => g.Sum(l => l.Qty)));
+            // outstanding = sum of StockMath.Out over the student's non-Closed lines for the item;
+            // outstanding + basket > items.max_qty_per_student -> 409 limit_exceeded. NULL limit = no cap.
+
         foreach (var l in cmd.Lines)
         {
             var item = items[l.ItemId];
             StockMath.ValidateQuantity(item, l.Qty);              // > 0, whole number unless unit allows fraction
-            LabLimits.Enforce(settings, item, l.Qty);             // per-student caps
             AssetUnit? unit = null;
             if (item.Tracking == Tracking.Serialised)
             {

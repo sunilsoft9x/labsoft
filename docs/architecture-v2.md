@@ -239,10 +239,17 @@ Overrides are stored as rows, not free JSON, so they can be validated, indexed a
 staff_department_roles(user_id, department_id, role)          -- role: 'DepartmentHead'
 staff_lab_roles(user_id, lab_id, role)                         -- one row per assignment
 staff_permission_overrides(user_id, lab_id, permission, effect)  -- effect: 'grant' | 'deny'
-lab_limits(lab_id, unit_code, max_issue_qty_per_student)         -- e.g. 250 g, 10 pcs
 ```
 
 Effective permissions = role defaults + grants − denials, computed server-side. Every change to roles or overrides is written to `admin_audit_log`.
+
+**Per-student issue limits (decided 2026-12-10, replaces the earlier `lab_limits` table):**
+
+- A limit is set per item, not per unit: nullable column `items.max_qty_per_student numeric(12,3)` (CHECK `> 0`). NULL means no limit. Units like grams and pieces cannot be summed across different items, so there is no lab-wide or unit-wide cap. It is edited through the item API by anyone with `items.edit` and shows in the item's history like any other item change.
+- The cap covers what the student holds of that item in that lab at once: the sum of `StockMath.Out(line)` over the student's issue lines for that item that are not `Closed` (Hourly and Days loans alike). Quantity reported in an incident is **not** counted: `Out` already subtracts `qty_incident`, the student no longer has that stock, and the incident process (holds, write-off approval) deals with it. Closed lines are never read, plus the total quantity of that item in the new basket (lines for the same item are summed first). If outstanding + basket > limit, the whole issue is refused with 409 `limit_exceeded`, naming the item, the limit and the quantity already out. Nothing is written.
+- There is no per-issue override: staff who need more raise the item's limit (audited) or wait for a return.
+- Concurrency: the check runs after the basket's items are locked `FOR UPDATE` in id order, so two issues to the same student for the same item serialise on that row lock and the second one sees the first one's committed lines.
+- The same check runs when a Days loan is handed over (T-22), using the approved quantities.
 
 ## 3.4 Student portal
 
