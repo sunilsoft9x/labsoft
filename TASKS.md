@@ -116,7 +116,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
 
 - [ ] **T-25 Inter-lab transfers, lab archive and merge** · Tool: Copilot · Depends: T-11, T-07 · Risk: High
   Guide 4.7 and Spec 3.2 "Lab archive and shelf write-off" (shelf write-off, emptying a lab before archive).
-  Done when: archive refuses with open issues; a shelf write-off keeps 0 <= available <= total and marks serialised units WrittenOff; transfer writes matching TransferOut/TransferIn rows; archived lab still appears in historical reports.
+  Done when: archive refuses with open issues; a shelf write-off keeps 0 <= available <= total and marks serialised units WrittenOff; transfer writes matching TransferOut/TransferIn rows; an archived lab is still listed with `includeArchived=true` and its ledger and issue history stay readable (Guide 4.7).
 
 - [ ] **T-26 Holds and reminder jobs** · Tool: Copilot · Depends: T-16, T-22
   Hourly pre-due/overdue, Days advance/overdue with escalation (project guide, Incharge day 3, Department Head day 7), automatic holds and clearing, schedules in Asia/Kolkata.
@@ -136,7 +136,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
 
 - [ ] **T-30 Reports and export jobs** · Tool: Copilot · Depends: T-22 to T-25
   Spec 8 reports for phases 1 and 2, filters by department, lab, course, period and semester; XLSX (ClosedXML) and PDF; background export jobs.
-  Done when: stock register totals equal ledger-derived totals on seeded data; cost columns hidden without `cost.view`.
+  Done when: stock register totals equal ledger-derived totals on seeded data; cost columns hidden without `cost.view`; archived labs appear in reports for periods when they were active.
 
 - [ ] **T-31 Governance screens** · Tool: Antigravity · Depends: T-22 to T-30, T-18
   `/approvals`, `/purchase-orders`, `/stocktake`, `/reports`, `/settings/lab`, `/admin` (departments, labs, staff, backup status), `/department` dashboard.
