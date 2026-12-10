@@ -56,7 +56,6 @@ public static class OrganizationEndpoints
         routes.MapPost("/departments/{departmentId:guid}/labs", CreateLab);
         routes.MapPut("/departments/{departmentId:guid}/labs/{labId:guid}", UpdateLab);
         routes.MapPost("/labs/{labId:guid}/move-to/{departmentId:guid}", MoveLab);
-        routes.MapPost("/labs/{labId:guid}/archive", ArchiveLab);
         routes.MapGet("/departments/{departmentId:guid}/courses", ListCourses);
         routes.MapGet("/departments/{departmentId:guid}/courses/{courseId:guid}", GetCourse);
         routes.MapPost("/departments/{departmentId:guid}/courses", CreateCourse);
@@ -289,52 +288,6 @@ public static class OrganizationEndpoints
         return TypedResults.Ok(LabDto(lab));
     }
 
-    private static async Task<IResult> ArchiveLab(Guid labId, ICurrentUser user, IPermissionService permissions, AppDbContext db, HttpContext http, CancellationToken ct)
-    {
-        var lab = await LockLab(db, labId, ct);
-        if (lab is null) return TypedResults.NotFound();
-        if (!await ManagesDepartment(lab.DepartmentId, user, db, ct) ||
-            !await permissions.HasAsync(user.UserId, labId, Perm.LabsManage, ct)) return TypedResults.Forbid();
-        if (await db.Issues.AnyAsync(x => x.LabId == labId &&
-            (x.Status == IssueStatus.Requested || x.Status == IssueStatus.Approved ||
-             x.Status == IssueStatus.Issued || x.Status == IssueStatus.PartiallyReturned), ct)) return Conflict("open_issues");
-        if (await db.Incidents.AnyAsync(x => x.LabId == labId && x.Status == IncidentStatus.Reported, ct)) return Conflict("open_incidents");
-        if (await db.Items.AnyAsync(x => x.LabId == labId && x.TotalQty != 0, ct) ||
-            await db.AssetUnits.AnyAsync(x => x.LabId == labId && x.Status != AssetUnitStatus.WrittenOff, ct)) return Conflict("stock_remaining");
-        if (await db.PurchaseOrders.AnyAsync(x => x.LabId == labId && x.Status != PurchaseOrderStatus.Received &&
-            x.Status != PurchaseOrderStatus.Cancelled, ct)) return Conflict("open_purchase_orders");
-        if (lab.Status == LabStatus.Active)
-        {
-            lab.Status = LabStatus.Archived; lab.ArchivedAt = DateTime.UtcNow; lab.ArchivedBy = user.UserId; lab.UpdatedAt = DateTime.UtcNow;
-            var roles = await db.StaffLabRoles.Where(x => x.LabId == labId).ToListAsync(ct);
-            foreach (var role in roles)
-                db.AdminAuditLog.Add(new AdminAuditLogEntry
-                {
-                    ActorId = user.UserId,
-                    Action = "LabAssignmentEnded",
-                    Entity = "staff_lab_roles",
-                    EntityId = role.UserId,
-                    Before = JsonSerializer.SerializeToDocument(new { labId, role = role.Role.ToString() }),
-                    ClientIp = http.Connection.RemoteIpAddress
-                });
-            var overrides = await db.StaffPermissionOverrides.Where(x => x.LabId == labId).ToListAsync(ct);
-            foreach (var item in overrides)
-                db.AdminAuditLog.Add(new AdminAuditLogEntry
-                {
-                    ActorId = user.UserId,
-                    Action = "LabPermissionOverrideRemoved",
-                    Entity = "staff_permission_overrides",
-                    EntityId = item.UserId,
-                    Before = JsonSerializer.SerializeToDocument(new { labId, item.Permission, effect = item.Effect.ToString() }),
-                    ClientIp = http.Connection.RemoteIpAddress
-                });
-            db.StaffPermissionOverrides.RemoveRange(overrides);
-            db.StaffLabRoles.RemoveRange(roles);
-            await db.SaveChangesAsync(ct);
-        }
-        return TypedResults.Ok(LabDto(lab));
-    }
-
     private static async Task<IResult> ListCourses(Guid departmentId, ICurrentUser user, AppDbContext db, CancellationToken ct)
     {
         if (!await IsStaff(user, db, ct)) return TypedResults.Forbid();
@@ -391,11 +344,12 @@ public static class OrganizationEndpoints
         course.IsActive = false; await db.SaveChangesAsync(ct); return TypedResults.Ok(CourseDto(course));
     }
 
-    private static async Task<IResult> ListMappings(Guid labId, ICurrentUser user, AppDbContext db, CancellationToken ct)
+    private static async Task<IResult> ListMappings(Guid labId, bool? includeArchived, ICurrentUser user, AppDbContext db, CancellationToken ct)
     {
         var lab = await db.Labs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == labId, ct);
         if (lab is null) return TypedResults.NotFound();
         if (!await CanReadLab(lab, user, db, ct)) return TypedResults.Forbid();
+        if (lab.Status == LabStatus.Archived && includeArchived != true) return TypedResults.Ok(Array.Empty<MappingResponse>());
         var mappings = await (
             from mapping in db.LabCourseMappings.AsNoTracking()
             join course in db.Courses.AsNoTracking() on mapping.CourseId equals course.Id

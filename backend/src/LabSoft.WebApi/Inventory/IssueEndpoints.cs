@@ -83,6 +83,7 @@ public static class IssueEndpoints
         Guid? itemId,
         Guid? assetUnitId,
         int? limit,
+        bool? includeArchived,
         ICurrentUser currentUser,
         IPermissionService permissions,
         AppDbContext db,
@@ -103,6 +104,12 @@ public static class IssueEndpoints
         if (!accessibleLabs.Contains(labId))
         {
             return TypedResults.Forbid();
+        }
+
+        if (includeArchived != true && !string.Equals(status?.Trim(), "all", StringComparison.OrdinalIgnoreCase) &&
+            await db.Labs.AsNoTracking().AnyAsync(lab => lab.Id == labId && lab.Status == LabStatus.Archived, cancellationToken))
+        {
+            return TypedResults.Ok<IReadOnlyList<LabIssueResponse>>([]);
         }
 
         var query =

@@ -31,6 +31,37 @@ X-CSRF-TOKEN: <request-token>
 @issueId = 00000000-0000-0000-0000-000000000008
 @issueLineId = 00000000-0000-0000-0000-000000000009
 @incidentId = 00000000-0000-0000-0000-000000000010
+@targetLabId = 00000000-0000-0000-0000-000000000011
+@assetUnitId = 00000000-0000-0000-0000-000000000012
+
+### Transfer shelf stock
+POST {{baseUrl}}/api/transfers
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: transfer-1
+Content-Type: application/json
+
+{ "fromItemId": "{{itemId}}", "toLabId": "{{targetLabId}}", "qty": 1, "reason": "Rebalance stock" }
+
+### Write off a serialised unit on the shelf
+POST {{baseUrl}}/api/labs/{{labId}}/items/{{itemId}}/shelf-writeoffs
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: shelf-writeoff-1
+Content-Type: application/json
+
+{ "qty": 1, "assetUnitIds": ["{{assetUnitId}}"], "reason": "Damaged on shelf" }
+
+### Archive a lab by transferring its remaining stock
+POST {{baseUrl}}/api/labs/{{labId}}/archive
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: archive-lab-1
+Content-Type: application/json
+
+{ "disposal": "transfer", "targetLabId": "{{targetLabId}}", "reason": "Lab retirement" }
+
+### Merge a lab and inspect the returned relocation list
+POST {{baseUrl}}/api/labs/{{labId}}/merge-into/{{targetLabId}}
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: merge-lab-1
 
 ### Request a Days loan
 POST {{baseUrl}}/api/labs/{{labId}}/issue-requests

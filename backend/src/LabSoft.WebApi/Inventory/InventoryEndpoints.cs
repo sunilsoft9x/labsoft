@@ -243,6 +243,10 @@ public static class InventoryEndpoints
         {
             return TypedResults.NotFound();
         }
+        if (!await db.Labs.AsNoTracking().AnyAsync(l => l.Id == labId && l.Status == LabStatus.Active, cancellationToken))
+        {
+            return TypedResults.NotFound();
+        }
 
         if (code.StartsWith("LS1:I:", StringComparison.Ordinal))
         {
@@ -355,6 +359,7 @@ public static class InventoryEndpoints
         Guid labId,
         string? search,
         Guid? locationId,
+        bool? includeArchived,
         ICurrentUser currentUser,
         IPermissionService permissions,
         AppDbContext db,
@@ -369,6 +374,10 @@ public static class InventoryEndpoints
         if (!await CanReadLabAsync(labId, currentUser, permissions, db, cancellationToken))
         {
             return TypedResults.Forbid();
+        }
+        if (lab.Status == LabStatus.Archived && includeArchived != true)
+        {
+            return TypedResults.Ok<IReadOnlyList<ItemResponse>>([]);
         }
 
         var items = db.Items.AsNoTracking().Where(item => item.LabId == labId && item.IsActive);
@@ -449,7 +458,8 @@ public static class InventoryEndpoints
         AppDbContext db,
         CancellationToken cancellationToken)
     {
-        var lab = await db.Labs.SingleOrDefaultAsync(record => record.Id == labId, cancellationToken);
+        var lab = await db.Labs.FromSqlInterpolated($"SELECT * FROM labs WHERE id = {labId} FOR SHARE")
+            .SingleOrDefaultAsync(cancellationToken);
         if (lab is null)
         {
             return TypedResults.NotFound();
@@ -526,19 +536,17 @@ public static class InventoryEndpoints
             return TypedResults.Forbid();
         }
 
-        var item = await db.Items.SingleOrDefaultAsync(
-            record => record.Id == itemId && record.LabId == labId,
-            cancellationToken);
+        var lab = await db.Labs.FromSqlInterpolated($"SELECT * FROM labs WHERE id = {labId} FOR SHARE")
+            .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        var item = await db.Items.FromSqlInterpolated($"SELECT * FROM items WHERE id = {itemId} AND lab_id = {labId} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken);
         if (item is null)
         {
             return TypedResults.NotFound();
         }
 
         await labGuard.RequireAsync(item.LabId, Perm.ItemsEdit, cancellationToken);
-        var labStatus = await db.Labs.Where(record => record.Id == item.LabId)
-            .Select(record => record.Status)
-            .SingleAsync(cancellationToken);
-        if (labStatus != LabStatus.Active || !item.IsActive)
+        if (lab is null || lab.Status != LabStatus.Active || !item.IsActive)
         {
             return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "item_or_lab_inactive");
         }
@@ -628,6 +636,7 @@ public static class InventoryEndpoints
         }
 
         var take = Math.Clamp(limit ?? 200, 1, 500);
+        var canViewCost = await permissions.HasAsync(currentUser.UserId, labId, Perm.CostView, cancellationToken);
         var entries = await (
             from entry in db.StockLedger.AsNoTracking()
             where entry.LabId == labId && entry.ItemId == itemId
@@ -651,7 +660,8 @@ public static class InventoryEndpoints
                 entry.ReferenceId,
                 entry.ActorId,
                 actor != null ? actor.FullName : null,
-                entry.Notes,
+                !canViewCost && (entry.Action == StockAction.TransferOut || entry.Action == StockAction.TransferIn)
+                    ? null : entry.Notes,
                 entry.CreatedAt))
             .Take(take)
             .ToListAsync(cancellationToken);
@@ -662,6 +672,7 @@ public static class InventoryEndpoints
     private static async Task<IResult> ListItemAssetsAsync(
         Guid labId,
         Guid itemId,
+        bool? includeArchived,
         ICurrentUser currentUser,
         IPermissionService permissions,
         AppDbContext db,
@@ -683,6 +694,11 @@ public static class InventoryEndpoints
         if (item is null)
         {
             return TypedResults.NotFound();
+        }
+        if (includeArchived != true && await db.Labs.AsNoTracking()
+                .AnyAsync(l => l.Id == labId && l.Status == LabStatus.Archived, cancellationToken))
+        {
+            return TypedResults.Ok<IReadOnlyList<AssetUnitResponse>>([]);
         }
 
         var canViewCost = await permissions.HasAsync(
@@ -707,6 +723,7 @@ public static class InventoryEndpoints
 
     private static async Task<IResult> ListLocationsAsync(
         Guid labId,
+        bool? includeArchived,
         ICurrentUser currentUser,
         IPermissionService permissions,
         AppDbContext db,
@@ -720,6 +737,11 @@ public static class InventoryEndpoints
         if (!await CanReadLabAsync(labId, currentUser, permissions, db, cancellationToken))
         {
             return TypedResults.Forbid();
+        }
+        if (includeArchived != true && await db.Labs.AsNoTracking()
+                .AnyAsync(l => l.Id == labId && l.Status == LabStatus.Archived, cancellationToken))
+        {
+            return TypedResults.Ok<IReadOnlyList<StorageLocationResponse>>([]);
         }
 
         var locations = await db.StorageLocations.AsNoTracking()
@@ -737,7 +759,8 @@ public static class InventoryEndpoints
         AppDbContext db,
         CancellationToken cancellationToken)
     {
-        var lab = await db.Labs.SingleOrDefaultAsync(record => record.Id == labId, cancellationToken);
+        var lab = await db.Labs.FromSqlInterpolated($"SELECT * FROM labs WHERE id = {labId} FOR SHARE")
+            .SingleOrDefaultAsync(cancellationToken);
         if (lab is null)
         {
             return TypedResults.NotFound();

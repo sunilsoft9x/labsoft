@@ -37,6 +37,7 @@ public sealed partial class AuthenticationTests : IAsyncLifetime
     private readonly Guid instructorId = Guid.CreateVersion7();
     private readonly Guid attendantId = Guid.CreateVersion7();
     private readonly Guid foreignLabId = Guid.CreateVersion7();
+    private readonly Guid transferLabId = Guid.CreateVersion7();
     private readonly Guid matrixItemId = Guid.CreateVersion7();
     private readonly Guid labId = Guid.CreateVersion7();
     private readonly Guid departmentId = Guid.CreateVersion7();

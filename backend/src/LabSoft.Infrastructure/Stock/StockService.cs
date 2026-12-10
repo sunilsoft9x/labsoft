@@ -71,7 +71,8 @@ public sealed class StockService(
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("Issuing stock requires an active scoped transaction.");
 
-        var lab = await db.Labs.AsNoTracking().SingleOrDefaultAsync(l => l.Id == labId, cancellationToken)
+        var lab = await db.Labs.FromSqlInterpolated($"SELECT * FROM labs WHERE id = {labId} FOR SHARE")
+            .AsNoTracking().SingleOrDefaultAsync(cancellationToken)
             ?? throw new IssueConflictException("lab_not_found", "Lab not found.");
         await guard.RequireAsync(lab.Id, Perm.IssueHourly, cancellationToken);
         if (lab.Status != LabStatus.Active)
