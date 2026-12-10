@@ -27,6 +27,55 @@ X-CSRF-TOKEN: <request-token>
 @assetTag = DSO-TEK-0007
 @locationCode = IOT01-ALM01-SHF02-BOX04
 @csrf = <request-token>
+@studentId = 00000000-0000-0000-0000-000000000007
+@issueId = 00000000-0000-0000-0000-000000000008
+
+### Request a Days loan
+POST {{baseUrl}}/api/labs/{{labId}}/issue-requests
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: days-request-1
+Content-Type: application/json
+
+{ "studentId": "{{studentId}}", "identificationMethod": "RollNoTyped", "durationDays": 7, "lines": [{ "itemId": "{{itemId}}", "qty": 2 }] }
+
+### Edit the requested quantities
+PUT {{baseUrl}}/api/issue-requests/{{issueId}}
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: days-edit-1
+Content-Type: application/json
+
+{ "durationDays": 7, "lines": [{ "itemId": "{{itemId}}", "qty": 1 }] }
+
+### Approve, reject, or cancel a request (use a different key for each action)
+POST {{baseUrl}}/api/issue-requests/{{issueId}}/approve
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: days-approve-1
+
+### Reject a request
+POST {{baseUrl}}/api/issue-requests/{{issueId}}/reject
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: days-reject-1
+
+### Cancel a request
+POST {{baseUrl}}/api/issue-requests/{{issueId}}/cancel
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: days-cancel-1
+
+### Hand over approved stock
+POST {{baseUrl}}/api/issue-requests/{{issueId}}/handover
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: days-handover-1
+Content-Type: application/json
+
+{ "lines": [{ "itemId": "{{itemId}}", "qty": 1, "assetUnitId": null }] }
+
+### Extend an issued Days loan
+POST {{baseUrl}}/api/issues/{{issueId}}/extend
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: days-extend-1
+Content-Type: application/json
+
+{ "days": 1 }
 
 ### List departments
 GET {{baseUrl}}/api/departments

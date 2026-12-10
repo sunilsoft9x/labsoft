@@ -142,6 +142,7 @@ public sealed partial class AuthenticationTests
                     // Routes addressed by a resource id (no labId): RLS hides other labs' rows, so 404 is the
                     // correct denial and avoids revealing that the id exists (Guide 4.10).
                     route.Pattern.StartsWith("/api/issue-requests/", StringComparison.Ordinal) ||
+                    route.Pattern.StartsWith("/api/issues/", StringComparison.Ordinal) ||
                     route.Pattern.StartsWith("/api/issue-lines/", StringComparison.Ordinal);
                 var valid = allowed
                     ? response.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) &&
@@ -193,6 +194,10 @@ public sealed partial class AuthenticationTests
             new { sku = route.Method == "POST" ? "NEW-MATRIX-ITEM" : "MATRIX-ITEM", name = "Matrix item", category = "Test", kind = "Returnable", tracking = "Serialised", unitCode = "pcs", locationId = ids.Location, minThreshold = 0 },
         "/api/labs/{labId:guid}/locations" when route.Method == "POST" => new { level = "Almirah", code = "NEW-MATRIX" },
         "/api/labs/{labId:guid}/issues" => new { studentId, courseId = ids.Course, identificationMethod = "RollNoTyped", lines = new[] { new { itemId = ids.Item, qty = 1, assetUnitId = ids.Asset } } },
+        "/api/labs/{labId:guid}/issue-requests" => new { studentId, identificationMethod = "RollNoTyped", durationDays = 1, lines = new[] { new { itemId = ids.Item, qty = 1 } } },
+        "/api/issue-requests/{issueId:guid}" => new { durationDays = 1, lines = new[] { new { itemId = ids.Item, qty = 1 } } },
+        "/api/issue-requests/{issueId:guid}/handover" => new { lines = new[] { new { itemId = ids.Item, qty = 1, assetUnitId = ids.Asset } } },
+        "/api/issues/{issueId:guid}/extend" => new { days = 1 },
         "/api/issue-lines/{id:guid}/return" => new { qtyReturned = 1 },
         _ => null
     };
@@ -212,6 +217,9 @@ public sealed partial class AuthenticationTests
         Access.SettingsEditor or Access.AbsenceManager =>
             [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.Incharge],
         Access.ItemsEditor or Access.DaysApprover => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge],
+        Access.DaysRequester => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge, MatrixPrincipal.Instructor],
+        // The seeded requester is the Incharge; other requesters are tested separately.
+        Access.RequestCanceller => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge],
         Access.HourlyIssuer or Access.ReturnProcessor =>
             [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge, MatrixPrincipal.Instructor, MatrixPrincipal.Attendant],
         _ => throw new ArgumentOutOfRangeException(nameof(access), access, "No principal mapping.")

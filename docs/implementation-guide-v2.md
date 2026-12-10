@@ -288,6 +288,7 @@ CREATE TABLE issues (
   issued_by uuid REFERENCES staff_users(id),
   requested_at timestamptz, approved_at timestamptz, issued_at timestamptz,
   due_at timestamptz, closed_at timestamptz,
+  duration_days int, request_editor_ids uuid[] NOT NULL DEFAULT '{}',
   purpose text, project_guide_email text, decision_notes text,
   idempotency_key text UNIQUE,
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
@@ -803,6 +804,7 @@ public static class StockMath
 - Hand-over reuses `IssueAsync`'s code path (ordered item locks, limit check, asset locks, ledger, receipt) and creates the `issue_lines` then. `due_at` is computed from the hand-over time with the request's `duration_days` (Spec 6.1).
 - Edits after approval, before hand-over, by anyone with `issue.days.request` in the lab: **reducing** a quantity or removing a line keeps the approval (it only asks for less). **Increasing** a quantity, adding an item or changing `duration_days` puts the request back to `Requested`, clears the approver, and it must be approved again by someone other than the requester and the editor. Every edit is written to `admin_audit_log` (`issue_request.edit`, before/after lines). Handing over less than approved needs no edit.
 - Cancelling: requester, the Incharge or SuperAdmin may cancel a Requested or Approved request (`Cancelled`, no stock movement).
+- T-22 exposes `PUT /api/issue-requests/{id}` with `{ durationDays, lines: [{ itemId, qty }] }` and `POST /api/issue-requests/{id}/cancel`. Editors of a request awaiting approval are recorded until the next approval so none can approve their own edits. Days extensions use `POST /api/issues/{id}/extend` with `{ days }` and require `issue.days.approve`.
 
 ## 4.6 Purchase orders
 
@@ -892,9 +894,12 @@ Routes addressed only by a resource id (for example `/api/issue-lines/{id}`, `/a
 | GET | /api/locations/{code}/manifest | Staff |  | Children + items + expected qty |
 | POST | /api/labs/{labId}/issues | IssueHourly | CreateIssueCommand + Idempotency-Key | 201 Issue |
 | POST | /api/labs/{labId}/issue-requests | IssueDaysRequest | Lines, days, guide email | 201 |
-| POST | /api/issue-requests/{id}/approve \| reject \| handover | IssueDaysApprove / IssueHourly |  | 200 |
+| POST | /api/issue-requests/{id}/approve \| reject | IssueDaysApprove |  | 204 |
+| POST | /api/issue-requests/{id}/handover | IssueHourly | { lines } | 200 |
+| PUT | /api/issue-requests/{id} | IssueDaysRequest | { durationDays, lines } | 204 |
+| POST | /api/issue-requests/{id}/cancel | Requester, Incharge or SuperAdmin |  | 204 |
 | POST | /api/issue-lines/{id}/return | ReturnProcess | { qtyReturned } | 200 LineResult |
-| POST | /api/issues/{id}/extend | IssueHourly | { minutes \| days } | 200 (within max extension) |
+| POST | /api/issues/{id}/extend | IssueHourly (Hourly) / IssueDaysApprove (Days) | { minutes \| days } | 200 (within max extension; T-22 implements Days) |
 | POST | /api/issue-lines/{id}/incidents | IncidentReport | { type, qty, notes } | 201 |
 | POST | /api/incidents/{id}/decision | IncidentApprove | { decision, notes } | 200 |
 | POST / GET | /api/labs/{labId}/purchase-orders | PoRequest / any staff | PO with lines | 201 / list |

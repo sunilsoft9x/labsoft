@@ -27,7 +27,8 @@ public sealed class DomainSchemaTests
             ["idempotency_records"] = ["key", "user_id", "request_hash", "response_status", "response_body", "created_at"],
             ["incidents"] = ["id", "lab_id", "issue_line_id", "type", "qty", "notes", "status", "reported_by", "reported_at", "decided_by", "decided_at", "decision_notes"],
             ["issue_lines"] = ["id", "issue_id", "lab_id", "item_id", "asset_unit_id", "qty_issued", "qty_returned", "qty_consumed", "qty_incident", "line_status"],
-            ["issues"] = ["id", "ref_no", "lab_id", "department_id", "student_id", "course_id", "issue_type", "status", "identification_method", "requested_by", "approved_by", "issued_by", "requested_at", "approved_at", "issued_at", "due_at", "closed_at", "purpose", "project_guide_email", "decision_notes", "idempotency_key", "created_at", "updated_at", "is_fallback"],
+            ["issue_request_lines"] = ["id", "issue_id", "lab_id", "item_id", "qty_requested"],
+            ["issues"] = ["id", "ref_no", "lab_id", "department_id", "student_id", "course_id", "issue_type", "status", "identification_method", "requested_by", "approved_by", "issued_by", "requested_at", "approved_at", "issued_at", "due_at", "closed_at", "purpose", "project_guide_email", "decision_notes", "idempotency_key", "created_at", "updated_at", "is_fallback", "duration_days", "request_editor_ids"],
             ["lab_course_mappings"] = ["lab_id", "course_id", "is_primary"],
             ["lab_settings"] = ["id", "lab_id", "hourly_default_min", "hourly_max_extension_min", "days_default", "days_max", "open_time", "close_time", "working_days", "updated_by", "updated_at"],
             ["lab_transfers"] = ["id", "from_lab_id", "to_lab_id", "from_item_id", "to_item_id", "asset_unit_id", "qty", "reason", "performed_by", "performed_at"],
@@ -56,6 +57,7 @@ public sealed class DomainSchemaTests
         "ck_issue_lines_asset_qty", "ck_issue_lines_closed_qty", "ck_issue_lines_line_status",
         "ck_issue_lines_qty_consumed", "ck_issue_lines_qty_incident", "ck_issue_lines_qty_issued",
         "ck_issue_lines_qty_returned", "ck_issue_lines_qty_total",
+        "ck_issue_request_lines_qty",
         "ck_issues_approver", "ck_issues_days_status", "ck_issues_identification_method",
         "ck_issues_issue_type", "ck_issues_issued_due", "ck_issues_status",
         "ck_items_avg_unit_cost", "ck_items_kind", "ck_items_min_threshold", "ck_items_max_qty_per_student", "ck_items_tracking",
@@ -109,6 +111,7 @@ public sealed class DomainSchemaTests
                 "asset_units|asset_tag",
                 "courses|course_code",
                 "departments|code",
+                "issue_request_lines|issue_id,item_id",
                 "issues|idempotency_key",
                 "issues|ref_no",
                 "items|lab_id,sku",
@@ -148,7 +151,7 @@ public sealed class DomainSchemaTests
         Assert.Contains("asset_unit_id IS NOT NULL", openAssetIndex.Definition, StringComparison.Ordinal);
 
         var quantityPrecisions = await ReadQuantityPrecisions(postgres.GetConnectionString());
-        Assert.Equal(16, quantityPrecisions.Length);
+        Assert.Equal(17, quantityPrecisions.Length);
         Assert.All(quantityPrecisions, precision =>
         {
             Assert.Equal(12, precision.Precision);
@@ -179,10 +182,10 @@ public sealed class DomainSchemaTests
         Assert.All(EnumColumns, column => Assert.Equal("text", specialColumnTypes[column]));
 
         var idTypes = await ReadIdTypes(postgres.GetConnectionString());
-        Assert.Equal(18, idTypes.Length);
+        Assert.Equal(19, idTypes.Length);
         Assert.All(idTypes, type => Assert.Equal("uuid", type));
         var idDefaults = await ReadIdDefaults(postgres.GetConnectionString());
-        Assert.Equal(18, idDefaults.Length);
+        Assert.Equal(19, idDefaults.Length);
         Assert.All(idDefaults, value => Assert.Contains("uuidv7()", value, StringComparison.Ordinal));
 
         var identityColumns = await ReadIdentityColumns(postgres.GetConnectionString());
@@ -282,7 +285,7 @@ public sealed class DomainSchemaTests
             WHERE table_schema = 'public'
               AND column_name IN (
                   'total_qty', 'available_qty', 'min_threshold', 'max_qty_per_student', 'qty_ordered', 'qty_received',
-                  'qty_issued', 'qty_returned', 'qty_consumed', 'qty_incident', 'qty',
+                  'qty_issued', 'qty_requested', 'qty_returned', 'qty_consumed', 'qty_incident', 'qty',
                   'delta_total', 'delta_available', 'total_after', 'available_after')
             """,
             reader => (reader.GetInt32(0), reader.GetInt32(1)));

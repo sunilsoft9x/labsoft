@@ -419,6 +419,10 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("due_at");
 
+                    b.Property<int?>("DurationDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("duration_days");
+
                     b.Property<string>("IdempotencyKey")
                         .HasColumnType("text")
                         .HasColumnName("idempotency_key");
@@ -464,6 +468,13 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                         .HasColumnName("ref_no");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("ReferenceNumber"));
+
+                    b.PrimitiveCollection<Guid[]>("RequestEditorIds")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("request_editor_ids")
+                        .HasDefaultValueSql("'{}'::uuid[]");
 
                     b.Property<DateTime?>("RequestedAt")
                         .HasColumnType("timestamp with time zone")
@@ -625,6 +636,50 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_issue_lines_qty_returned", "qty_returned >= 0");
 
                             t.HasCheckConstraint("ck_issue_lines_qty_total", "qty_returned + qty_consumed + qty_incident <= qty_issued");
+                        });
+                });
+
+            modelBuilder.Entity("LabSoft.Domain.Entities.IssueRequestLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<Guid>("IssueId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("issue_id");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<Guid>("LabId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lab_id");
+
+                    b.Property<decimal>("QuantityRequested")
+                        .HasPrecision(12, 3)
+                        .HasColumnType("numeric(12,3)")
+                        .HasColumnName("qty_requested");
+
+                    b.HasKey("Id")
+                        .HasName("pk_issue_request_lines");
+
+                    b.HasIndex("ItemId")
+                        .HasDatabaseName("ix_issue_request_lines_item_id");
+
+                    b.HasIndex("LabId")
+                        .HasDatabaseName("ix_issue_request_lines_lab_id");
+
+                    b.HasIndex("IssueId", "ItemId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_request_item");
+
+                    b.ToTable("issue_request_lines", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_issue_request_lines_qty", "qty_requested > 0");
                         });
                 });
 
@@ -1958,6 +2013,30 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("fk_issue_lines_items_item_id");
+                });
+
+            modelBuilder.Entity("LabSoft.Domain.Entities.IssueRequestLine", b =>
+                {
+                    b.HasOne("LabSoft.Domain.Entities.Issue", null)
+                        .WithMany()
+                        .HasForeignKey("IssueId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_issue_request_lines_issues_issue_id");
+
+                    b.HasOne("LabSoft.Domain.Entities.Item", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_issue_request_lines_items_item_id");
+
+                    b.HasOne("LabSoft.Domain.Entities.Lab", null)
+                        .WithMany()
+                        .HasForeignKey("LabId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_issue_request_lines_labs_lab_id");
                 });
 
             modelBuilder.Entity("LabSoft.Domain.Entities.Item", b =>

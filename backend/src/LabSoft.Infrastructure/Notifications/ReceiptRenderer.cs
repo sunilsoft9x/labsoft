@@ -26,6 +26,16 @@ public sealed class ReceiptRenderer(AppDbContext db, string from, byte[] hmacKey
             return mail;
         }
 
+        if (message.Template is "DaysApproved" or "DaysRejected")
+        {
+            var requestId = message.Payload.RootElement.GetProperty("issueId").GetGuid();
+            var request = await db.Issues.AsNoTracking().SingleAsync(i => i.Id == requestId, cancellationToken);
+            var decision = message.Template == "DaysApproved" ? "approved" : "rejected";
+            mail.Subject = $"LabSoft Days request #{request.ReferenceNumber} {decision}";
+            mail.Body = new TextPart("plain") { Text = $"Days request #{request.ReferenceNumber} was {decision}." };
+            return mail;
+        }
+
         if (message.Template is not ("IssueReceipt" or "ReturnReceipt"))
             throw new InvalidOperationException($"Unknown notification template: {message.Template}");
         if (hmacKey.Length == 0) throw new InvalidOperationException("Receipt HMAC key is required.");
