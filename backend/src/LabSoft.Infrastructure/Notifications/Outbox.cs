@@ -1,3 +1,4 @@
+using System.Text.Json;
 using LabSoft.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -5,6 +6,22 @@ namespace LabSoft.Infrastructure.Notifications;
 
 public sealed class Outbox(AppDbContext db)
 {
+    public async Task EnqueuePayloadAsync(
+        string dedupeKey, string template, string to, IReadOnlyCollection<string> ccAddresses,
+        object payload, DateTime createdAt, CancellationToken cancellationToken = default)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Enqueueing mail requires an active transaction.");
+
+        var id = Guid.CreateVersion7();
+        var payloadJson = JsonSerializer.Serialize(payload, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO notification_outbox (id, dedupe_key, template, to_addr, cc_addrs, payload, created_at)
+            VALUES ({id}, {dedupeKey}, {template}, {to}, {ccAddresses.ToArray()}, {payloadJson}::jsonb, {createdAt})
+            ON CONFLICT (dedupe_key) DO NOTHING
+            """, cancellationToken);
+    }
+
     public async Task EnqueueAsync(string dedupeKey, string template, string to, Guid issueId,
         CancellationToken cancellationToken = default)
     {

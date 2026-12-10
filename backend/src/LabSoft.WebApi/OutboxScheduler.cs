@@ -35,6 +35,12 @@ public sealed class OutboxScheduler(
         manager.AddOrUpdate("days-reminders", Job.FromExpression<ReminderJobs>(
             job => job.DaysAsync(CancellationToken.None)), "0 9 * * *",
             new RecurringJobOptions { TimeZone = ist });
+        manager.AddOrUpdate("lowstock", Job.FromExpression<LowStockDigestJob>(
+            job => job.RunAsync(CancellationToken.None)), "0 16 * * *",
+            new RecurringJobOptions { TimeZone = ist });
+        manager.AddOrUpdate("integrity", Job.FromExpression<IntegrityJob>(
+            job => job.RunAsync(CancellationToken.None)), "0 2 * * *",
+            new RecurringJobOptions { TimeZone = ist });
         server = new BackgroundJobServer(new BackgroundJobServerOptions
         {
             Activator = services.GetRequiredService<JobActivator>()

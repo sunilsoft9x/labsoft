@@ -172,8 +172,6 @@ public sealed class StockService(
             await ledger.ApplyAsync(item, asset, StockAction.Issue, 0, -requestLine.Qty,
                 "issue_line", line.Id, issue.DepartmentId, currentUser.UserId, clientIp,
                 cancellationToken: cancellationToken);
-            if (item.AvailableQty < item.MinThreshold)
-                item.BelowThresholdSince ??= now;
         }
         if (!student.NotifyPrefs.RootElement.TryGetProperty("receipts", out var preference) ||
             preference.ValueKind != JsonValueKind.False)
@@ -255,7 +253,6 @@ public sealed class StockService(
         var lines = await db.IssueLines.Where(candidate => candidate.IssueId == issue.Id).ToListAsync(cancellationToken);
         issue.Status = IssueStateMachine.Recompute(issue, lines);
         var now = clock.GetUtcNow().UtcDateTime;
-        if (item.AvailableQty >= item.MinThreshold) item.BelowThresholdSince = null;
         if (issue.Status == IssueStatus.Closed)
         {
             issue.ClosedAt = now;

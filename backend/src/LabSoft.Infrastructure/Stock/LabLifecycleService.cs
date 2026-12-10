@@ -222,8 +222,6 @@ public sealed class LabLifecycleService(
         if (asset is not null) { asset.ItemId = to.Id; asset.LabId = target.Id; }
         await ledger.ApplyAsync(to, asset, StockAction.TransferIn, quantity, quantity, "LabTransfer",
             transfer.Id, target.DepartmentId, user.UserId, ip, notes, ct);
-        if (from.AvailableQty < from.MinThreshold) from.BelowThresholdSince ??= DateTime.UtcNow;
-        if (to.AvailableQty >= to.MinThreshold) to.BelowThresholdSince = null;
         await db.SaveChangesAsync(ct);
         return transfer.Id;
     }
@@ -277,7 +275,6 @@ public sealed class LabLifecycleService(
             After = JsonSerializer.SerializeToDocument(new { labId = lab.Id, quantity = q, assetUnitIds = assetIds, reason }),
             ClientIp = ip
         });
-        if (item.AvailableQty < item.MinThreshold) item.BelowThresholdSince ??= DateTime.UtcNow;
     }
 
     private async Task RequireTransferAsync(Lab source, Lab target, CancellationToken ct)

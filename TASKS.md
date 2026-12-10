@@ -122,7 +122,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Hourly pre-due/overdue, Days advance/overdue with escalation (project guide, Incharge day 3, Department Head day 7), automatic holds and clearing, schedules in Asia/Kolkata.
   Done when: fixed-clock tests show exactly one pre-due and one overdue mail per hourly issue, one Days overdue mail per day, holds placed and cleared correctly.
 
-- [ ] **T-27 Low-stock digest and integrity job** · Tool: Copilot · Depends: T-16, T-07
+- [x] **T-27 Low-stock digest and integrity job** · Tool: Copilot · Depends: T-16, T-07
   Daily per-lab digest of threshold crossings; nightly hash-chain and conservation check with alert.
   Done when: crossing below threshold appears in one digest only; a tampered ledger row (trigger disabled in test) is detected.
 

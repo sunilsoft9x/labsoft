@@ -486,6 +486,7 @@ public static class InventoryEndpoints
             return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Location must be active and belong to this lab.");
         }
 
+        var now = DateTime.UtcNow;
         var item = new Item
         {
             LabId = lab.Id,
@@ -501,8 +502,9 @@ public static class InventoryEndpoints
             MaxQtyPerStudent = request.MaxQtyPerStudent,
             BatchNo = request.BatchNo,
             ExpiryDate = request.ExpiryDate,
-            CreatedAt = DateTime.UtcNow,
-            UpdatedAt = DateTime.UtcNow
+            BelowThresholdSince = 0 < request.MinThreshold ? now : null,
+            CreatedAt = now,
+            UpdatedAt = now
         };
         db.Items.Add(item);
         if (item.MaxQtyPerStudent is not null)
@@ -584,6 +586,7 @@ public static class InventoryEndpoints
         {
             AuditLimit(db, currentUser.UserId, item, item.MaxQtyPerStudent, request.MaxQtyPerStudent);
         }
+        var now = DateTime.UtcNow;
         item.Sku = request.Sku!.Trim();
         item.Name = request.Name!.Trim();
         item.Description = request.Description;
@@ -593,10 +596,13 @@ public static class InventoryEndpoints
         item.UnitCode = request.UnitCode!.Trim();
         item.LocationId = request.LocationId;
         item.MinThreshold = request.MinThreshold;
+        item.BelowThresholdSince = item.AvailableQty < item.MinThreshold
+            ? item.BelowThresholdSince ?? now
+            : null;
         item.MaxQtyPerStudent = request.MaxQtyPerStudent;
         item.BatchNo = request.BatchNo;
         item.ExpiryDate = request.ExpiryDate;
-        item.UpdatedAt = DateTime.UtcNow;
+        item.UpdatedAt = now;
 
         if (!await SaveUniqueAsync(db, cancellationToken))
         {

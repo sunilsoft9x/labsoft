@@ -78,6 +78,10 @@ public sealed class LedgerWriter(AppDbContext db)
         row.RowHash = LedgerHash.Compute(previousHash, row);
         item.TotalQty = totalAfter;
         item.AvailableQty = availableAfter;
+        if (availableAfter < item.MinThreshold)
+            item.BelowThresholdSince ??= createdAt;
+        else
+            item.BelowThresholdSince = null;
         db.StockLedger.Add(row);
         return row;
     }
