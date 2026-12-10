@@ -852,6 +852,9 @@ Note: `ExecuteSql` in `Enqueue` runs immediately on the open transaction, so it 
 | GET | /api/students/me/issues | Student | ?status= | Own issues |
 | GET | /api/labs/{labId}/items | Any staff in lab | ?search=&locationId= | Items (cost only with CostView) |
 | POST / PUT | /api/labs/{labId}/items[/{id}] | ItemsEdit | Item | 201 / 200 |
+| GET | /api/labs/{labId}/items/{itemId}/ledger | Staff who can read the lab (otherwise 404); 403 for students | ?limit= | Append-only stock ledger entries |
+| GET | /api/labs/{labId}/items/{itemId}/assets | Staff who can read the lab (otherwise 404); 403 for students |  | Serialised asset units (cost only with CostView) |
+| GET | /api/units | Staff (403 for students) |  | Configured units of measurement |
 | GET / POST | /api/labs/{labId}/locations | read: staff; write: ItemsEdit | Location | Tree |
 | GET | /api/locations/{code}/manifest | Staff |  | Children + items + expected qty |
 | POST | /api/labs/{labId}/issues | IssueHourly | CreateIssueCommand + Idempotency-Key | 201 Issue |

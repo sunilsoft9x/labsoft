@@ -36,9 +36,15 @@ Every external package and tool used by LabSoft must use an approved open-source
 | `@types/react-dom` | `19.3.0` | MIT | TypeScript definitions for React DOM |
 | `tailwindcss` | `4.3.5` | MIT | Utility-first CSS framework |
 | `@tailwindcss/vite` | `4.3.5` | MIT | Vite plugin for Tailwind CSS v4 |
-| `vitest` | `3.2.7` | MIT | Frontend unit/component test runner |
+| `vitest` | `5.1.2` | MIT | Frontend unit/component test runner |
 | `jsdom` | `26.1.0` | MIT | DOM environment for Vitest |
 | `@testing-library/react` | `16.3.3` | MIT | React component testing utilities |
+
+## End-to-End Tests (`e2e/`, locked in `e2e/package-lock.json`)
+
+| Package | Version | Licence | Purpose |
+| --- | --- | --- | --- |
+| `@playwright/test` | `1.65.2` | Apache-2.0 | Browser end-to-end test runner |
 
 ## Dev & Container Images (pinned in `compose.dev.yaml`)
 
