@@ -4,6 +4,7 @@ using LabSoft.Application.Authorization;
 using LabSoft.Domain;
 using LabSoft.Domain.Entities;
 using LabSoft.Infrastructure.Persistence;
+using LabSoft.WebApi;
 using Microsoft.EntityFrameworkCore;
 
 namespace LabSoft.WebApi.Students;
@@ -37,6 +38,13 @@ public sealed record StudentLookupResponse(
     int? Semester,
     IReadOnlyList<StudentHoldResponse> ActiveHolds,
     IReadOnlyList<StudentIssueResponse> OpenIssues);
+public sealed record StudentSearchResponse(
+    Guid Id,
+    string RollNo,
+    string FullName,
+    string Program,
+    string Batch,
+    int? Semester);
 public sealed record StudentProfilePatch(JsonElement Phone, JsonElement NotifyPrefs);
 
 public sealed record StudentPortalIssueLineResponse(
@@ -75,12 +83,58 @@ public static class StudentEndpoints
     public static void MapStudentEndpoints(this WebApplication app)
     {
         var routes = app.MapGroup("/api/students").RequireAuthorization();
+        routes.MapGet("/search", SearchAsync).WithName("SearchStudents");
         routes.MapGet("/lookup", LookupAsync)
             .RequireRateLimiting("student-lookup")
             .WithName("LookupStudent");
         routes.MapGet("/me", GetProfileAsync).WithName("GetStudentProfile");
         routes.MapPatch("/me", UpdateProfileAsync).WithName("UpdateStudentProfile");
         routes.MapGet("/me/issues", GetMyIssuesAsync).WithName("GetStudentIssues");
+    }
+
+    private static async Task<IResult> SearchAsync(
+        string? q,
+        ICurrentUser currentUser,
+        AppDbContext db,
+        CancellationToken cancellationToken)
+    {
+        var staff = await db.StaffUsers.AsNoTracking()
+            .Where(user => user.Id == currentUser.UserId && user.IsActive)
+            .Select(user => new { user.IsSuperAdmin })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (currentUser.IsStudent || staff is null ||
+            (!staff.IsSuperAdmin && !await db.StaffLabRoles.AsNoTracking()
+                .AnyAsync(role => role.UserId == currentUser.UserId &&
+                    db.Labs.Any(lab => lab.Id == role.LabId && lab.Status == LabStatus.Active), cancellationToken)))
+        {
+            return TypedResults.Forbid();
+        }
+
+        var query = q?.Trim();
+        if (query is null || query.Length is < 3 or > 100)
+        {
+            return TypedResults.BadRequest(new { title = "Search query must contain 3 to 100 characters." });
+        }
+
+        var containsPattern = TextSearchPattern.Contains(query);
+        var rollPrefix = $"{TextSearchPattern.Escape(query)}%";
+        var students = await db.Students.AsNoTracking()
+            .Where(student => student.IsActive &&
+                (EF.Functions.ILike(student.FullName, containsPattern, TextSearchPattern.EscapeCharacter) ||
+                 EF.Functions.Like(student.RollNo, rollPrefix, TextSearchPattern.EscapeCharacter)))
+            .OrderBy(student => student.FullName)
+            .ThenBy(student => student.RollNo)
+            .Take(20)
+            .Select(student => new StudentSearchResponse(
+                student.Id,
+                student.RollNo,
+                student.FullName,
+                student.Program,
+                student.Batch,
+                student.Semester))
+            .ToListAsync(cancellationToken);
+
+        return TypedResults.Ok<IReadOnlyList<StudentSearchResponse>>(students);
     }
 
     private static async Task<IResult> LookupAsync(

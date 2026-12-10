@@ -308,6 +308,123 @@ public sealed class InventoryAndStudentPortalTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task FastTextSearchEscapesWildcardsLimitsStudentResultsAndUsesTrigramIndexes()
+    {
+        var dbOptions = new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql(ownerConnection)
+            .UseSnakeCaseNamingConvention()
+            .Options;
+        var specialItemId = Guid.CreateVersion7();
+        await using (var db = new AppDbContext(dbOptions))
+        {
+            db.Items.AddRange(
+                new Item
+                {
+                    Id = specialItemId,
+                    LabId = labAId,
+                    Sku = "EA-%_SPECIAL",
+                    Name = "Probe %_Case",
+                    Category = "Test",
+                    Kind = ItemKind.Returnable,
+                    Tracking = ItemTracking.Bulk,
+                    UnitCode = "pcs"
+                },
+                new Item
+                {
+                    LabId = labAId,
+                    Sku = "EA-AB-DECOY",
+                    Name = "Probe AB Case",
+                    Category = "Test",
+                    Kind = ItemKind.Returnable,
+                    Tracking = ItemTracking.Bulk,
+                    UnitCode = "pcs"
+                });
+            db.Students.AddRange(Enumerable.Range(0, 22).Select(index => new Student
+            {
+                Id = Guid.CreateVersion7(),
+                RollNo = (3_000_000_000L + index).ToString(),
+                Email = $"search.target.{index:D2}@chitkara.edu.in",
+                FullName = $"Search Target {index:D2}",
+                Program = "BE CSE",
+                Batch = "2026",
+                Semester = 5
+            }));
+            db.Students.Add(new Student
+            {
+                RollNo = "3999999999",
+                Email = "inactive.search.target@chitkara.edu.in",
+                FullName = "Inactive Search Target",
+                Program = "BE CSE",
+                Batch = "2026",
+                Semester = 5,
+                IsActive = false
+            });
+            await db.SaveChangesAsync();
+        }
+
+        using var incharge = CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await Login(incharge, IssueToken("incharge@chitkara.edu.in", "sub-incharge"))).StatusCode);
+
+        var caseInsensitiveItems = await incharge.GetFromJsonAsync<JsonElement>(
+            $"/api/labs/{labAId}/items?search={Uri.EscapeDataString("oscilloscope")}");
+        Assert.Contains(caseInsensitiveItems.EnumerateArray(),
+            item => item.GetProperty("id").GetGuid() == itemAId);
+
+        var literalWildcards = await incharge.GetFromJsonAsync<JsonElement>(
+            $"/api/labs/{labAId}/items?search={Uri.EscapeDataString("%_")}");
+        var literalWildcardItem = Assert.Single(literalWildcards.EnumerateArray());
+        Assert.Equal(specialItemId, literalWildcardItem.GetProperty("id").GetGuid());
+
+        var students = await incharge.GetFromJsonAsync<JsonElement>(
+            $"/api/students/search?q={Uri.EscapeDataString("  SEARCH TARGET  ")}");
+        Assert.Equal(20, students.GetArrayLength());
+        Assert.Equal("Search Target 00", students[0].GetProperty("fullName").GetString());
+        Assert.Equal("Search Target 19", students[19].GetProperty("fullName").GetString());
+        Assert.False(students[0].TryGetProperty("email", out _));
+        Assert.False(students[0].TryGetProperty("phone", out _));
+        var inactiveStudents = await incharge.GetFromJsonAsync<JsonElement>(
+            "/api/students/search?q=inactive");
+        Assert.Empty(inactiveStudents.EnumerateArray());
+
+        var rollPrefix = await incharge.GetFromJsonAsync<JsonElement>(
+            "/api/students/search?q=30000000");
+        Assert.Equal(20, rollPrefix.GetArrayLength());
+        Assert.StartsWith("30000000", rollPrefix[0].GetProperty("rollNo").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await incharge.GetAsync("/api/students/search?q=ab")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await incharge.GetAsync($"/api/students/search?q={new string('a', 101)}")).StatusCode);
+
+        using var student = CreateClient();
+        Assert.Equal(HttpStatusCode.OK,
+            (await Login(student, IssueToken("student.a@chitkara.edu.in", "sub-student-a"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await student.GetAsync("/api/students/search?q=student")).StatusCode);
+
+        await using var connection = new NpgsqlConnection(ownerConnection);
+        await connection.OpenAsync();
+        await using (var setSeqScan = new NpgsqlCommand("SET enable_seqscan = off", connection))
+        {
+            await setSeqScan.ExecuteNonQueryAsync();
+        }
+        await using (var analyze = new NpgsqlCommand("ANALYZE items; ANALYZE students;", connection))
+        {
+            await analyze.ExecuteNonQueryAsync();
+        }
+
+        var itemPlan = await ExplainAsync(connection, """
+            EXPLAIN SELECT id FROM items
+            WHERE name ILIKE '%oscilloscope%' ESCAPE '\' OR sku ILIKE '%oscilloscope%' ESCAPE '\'
+            """);
+        Assert.Contains("ix_items_name_trgm", itemPlan, StringComparison.Ordinal);
+
+        var studentPlan = await ExplainAsync(connection, """
+            EXPLAIN SELECT id FROM students WHERE full_name ILIKE '%search target%' ESCAPE '\'
+            """);
+        Assert.Contains("ix_students_full_name_trgm", studentPlan, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task UnitsLedgerAndAssets_ReturnDataRespectCostsAndHideUnreadableLabs()
     {
         using var incharge = CreateClient();
@@ -463,6 +580,22 @@ public sealed class InventoryAndStudentPortalTests : IAsyncLifetime
         }
 
         return (T)(await cmd.ExecuteScalarAsync())!;
+    }
+
+    private static async Task<string> ExplainAsync(
+        NpgsqlConnection connection,
+        string sql)
+    {
+        await using var command = new NpgsqlCommand(sql, connection);
+
+        var plan = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            plan.Add(reader.GetString(0));
+        }
+
+        return string.Join(Environment.NewLine, plan);
     }
 
     private static async Task<HttpResponseMessage> Mutate(HttpClient client, HttpMethod method, string path, object? body = null)
