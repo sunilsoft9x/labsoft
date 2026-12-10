@@ -15,7 +15,7 @@ Executable engineering brief for AI coding agents (Claude Code, Antigravity, Cur
 | Lab id taken from request body | Lab resolved from the loaded resource; RLS as second layer | Security finding S1 |
 | Permissions as JSON string in a 12 h JWT | Typed permission set from DB per request; cookie session for web; 15-min tokens for mobile | S2, S3 |
 | `REPEATABLE READ` + `FOR UPDATE` | `READ COMMITTED` + ordered `FOR UPDATE` + retry | Avoid 40001 failures at peak |
-| Mail sent inline inside jobs, no dedupe | Transactional outbox with unique dedupe keys | No duplicate or lost mail |
+| Mail sent inline inside jobs, no dedupe | Transactional outbox with unique dedupe keys | No lost mail; no duplicate enqueueing; delivery is at-least-once (see 4.9) |
 | Days loans issued immediately | Requested, then Approved, then handed over | Enforce Incharge approval |
 | PO adds stock on creation, items not persisted | PO lines; stock moves on goods receipt | Defect D4 |
 | Nginx on port 80, no TLS; `/hangfire` public | Two listeners, LE certificate via DNS-01, Hangfire LAN-only | S6, S7, S9 |
@@ -841,6 +841,13 @@ public sealed class OutboxDispatcher(AppDbContext db, IMailSender mail, ITemplat
     }
 }
 ```
+
+**Delivery guarantee (decided 2026-12-10).** Delivery is **at-least-once**: mail is never silently lost, and a duplicate can occur only in the narrow window where the relay accepted a message but the `Sent` update did not commit. Losing a receipt or overdue notice is worse than a rare repeat. To keep that window small and make repeats recognisable:
+
+- Commit each message's outcome on its own (save after each send, not once per batch), so a crash re-sends at most the one message in flight, not the whole batch.
+- Every message carries a stable `Message-ID: <outbox-{id}@labsoft>` header built from the outbox row id, so a retry is the same message; most mail clients and Google Workspace collapse identical Message-IDs.
+- A row stuck in a send is retried through the normal `next_attempt_at` backoff; after 8 attempts it becomes `Failed` and appears in the SuperAdmin outbox view, never deleted.
+- Tests assert: one row per dedupe key, the Message-ID header is the same across retries, a failure in message 2 of a batch leaves message 1 `Sent`, and backoff/`Failed` after 8 attempts. Do not attempt exactly-once SMTP.
 
 Note: `ExecuteSql` in `Enqueue` runs immediately on the open transaction, so it participates in the same commit or rollback as the business change. `ReminderJobs.HourlyAsync` selects open Hourly issues due within 15 minutes and enqueues `predue:{id}`; for past-due issues it enqueues `overdue:{id}` and inserts an Overdue hold if none exists. `DaysAsync` enqueues `days-advance:{id}` and `days-overdue:{id}:{yyyy-MM-dd}` with CC rules from the specification. Templates render times with `TimeZoneInfo.ConvertTimeFromUtc(t, ist)` and never include cost fields.
 
