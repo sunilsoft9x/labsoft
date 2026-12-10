@@ -6,7 +6,10 @@ import {
   Item,
   ItemRequest,
   LabCourseMapping,
+  LabIssue,
   LabSettings,
+  LineResult,
+  ReturnIssueLineRequest,
   ScanResult,
   StockLedgerEntry,
   StorageLocation,
@@ -102,6 +105,48 @@ export function createHourlyIssue(
   idempotencyKey: string,
 ): Promise<IssueResult> {
   return apiRequest<IssueResult>(`/labs/${encodeURIComponent(labId)}/issues`, {
+    method: 'POST',
+    body,
+    idempotencyKey,
+  });
+}
+
+export function listLabIssues(
+  labId: string,
+  params?: {
+    status?: string;
+    studentId?: string;
+    itemId?: string;
+    assetUnitId?: string;
+    limit?: number;
+  },
+): Promise<LabIssue[]> {
+  const query = new URLSearchParams();
+  if (params?.status) {
+    query.set('status', params.status);
+  }
+  if (params?.studentId) {
+    query.set('studentId', params.studentId);
+  }
+  if (params?.itemId) {
+    query.set('itemId', params.itemId);
+  }
+  if (params?.assetUnitId) {
+    query.set('assetUnitId', params.assetUnitId);
+  }
+  if (params?.limit !== undefined) {
+    query.set('limit', String(params.limit));
+  }
+  const suffix = query.toString() ? `?${query.toString()}` : '';
+  return apiRequest<LabIssue[]>(`/labs/${encodeURIComponent(labId)}/issues${suffix}`);
+}
+
+export function returnIssueLine(
+  lineId: string,
+  body: ReturnIssueLineRequest,
+  idempotencyKey: string,
+): Promise<LineResult> {
+  return apiRequest<LineResult>(`/issue-lines/${encodeURIComponent(lineId)}/return`, {
     method: 'POST',
     body,
     idempotencyKey,

@@ -52,6 +52,36 @@ export function isValidQuantity(raw: string, allowsFraction: boolean): boolean {
 }
 
 /**
+ * Validates a non-negative user-entered quantity string (0 allowed, e.g. for consumable settlement).
+ */
+export function isValidNonNegativeQuantity(raw: string, allowsFraction: boolean): boolean {
+  const thousandths = parseQuantityThousandths(raw);
+  if (thousandths === null || thousandths < 0) {
+    return false;
+  }
+  if (!allowsFraction && thousandths % 1000 !== 0) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Computes outstanding quantity (issued - returned - consumed - incident) using integer thousandths.
+ */
+export function computeLineOutstanding(
+  issued: number | string,
+  returned: number | string,
+  consumed: number | string,
+  incident: number | string,
+): string {
+  const issuedT = parseQuantityThousandths(String(issued)) ?? 0;
+  const returnedT = parseQuantityThousandths(String(returned)) ?? 0;
+  const consumedT = parseQuantityThousandths(String(consumed)) ?? 0;
+  const incidentT = parseQuantityThousandths(String(incident)) ?? 0;
+  return formatQuantity(Math.max(0, issuedT - returnedT - consumedT - incidentT));
+}
+
+/**
  * Normalizes a valid decimal quantity string for display without changing its numeric value.
  */
 export function formatDisplayQuantity(raw: string): string {
