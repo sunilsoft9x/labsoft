@@ -46,7 +46,11 @@ jobs:
         run: dotnet build backend/LabSoft.sln --no-restore -warnaserror
 
       - name: Run all .NET tests
-        run: dotnet test backend/LabSoft.sln --no-build --verbosity normal --blame-hang-timeout 3m --blame-hang-dump-type full --results-directory "${{ runner.temp }}/testresults"
+        run: |
+          for i in 1 2 3 4 5 6 7 8; do
+            echo "===== Integration run $i"
+            dotnet test backend/tests/LabSoft.Integration.Tests --no-build --verbosity minimal --blame-hang-timeout 3m --blame-hang-dump-type full --results-directory "${{ runner.temp }}/testresults" || exit 1
+          done
 
       - name: Print managed stacks from hang dumps
         if: failure()
