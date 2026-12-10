@@ -39,6 +39,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<NotificationOutboxMessage> NotificationOutbox => Set<NotificationOutboxMessage>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
+    public DbSet<BackupDestinationStatus> BackupDestinationStatuses => Set<BackupDestinationStatus>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -582,6 +583,31 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.RequestHash).IsRequired();
             e.Property(x => x.ResponseBody).HasColumnType("jsonb");
             e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+        });
+
+        modelBuilder.Entity<BackupDestinationStatus>(e =>
+        {
+            e.ToTable("backup_destination_status", t =>
+            {
+                t.HasCheckConstraint(
+                    "ck_backup_destination_status_destination",
+                    "destination ~ '^[a-z0-9][a-z0-9_-]{0,62}$'");
+                t.HasCheckConstraint("ck_backup_destination_status_attempt_size", "last_attempt_size_bytes >= 0");
+                t.HasCheckConstraint(
+                    "ck_backup_destination_status_success_size",
+                    "last_success_size_bytes IS NULL OR last_success_size_bytes >= 0");
+                t.HasCheckConstraint(
+                    "ck_backup_destination_status_success_fields",
+                    "(last_success_at IS NULL) = (last_success_file_name IS NULL AND last_success_size_bytes IS NULL)");
+                t.HasCheckConstraint(
+                    "ck_backup_destination_status_error",
+                    "last_attempt_ok OR last_attempt_error IS NOT NULL");
+            });
+            e.HasKey(x => x.Destination);
+            e.Property(x => x.Destination).HasMaxLength(63);
+            e.Property(x => x.LastAttemptError).HasMaxLength(1000);
+            e.Property(x => x.LastAttemptAt).HasDefaultValueSql("now()");
+            e.Property(x => x.LastSuccessFileName).HasMaxLength(128);
         });
     }
 

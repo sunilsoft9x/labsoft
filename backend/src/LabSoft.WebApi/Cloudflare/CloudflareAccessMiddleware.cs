@@ -54,8 +54,11 @@ public sealed class CloudflareAccessMiddleware(RequestDelegate next, CloudflareA
 
         if (!viaTunnel)
         {
-            // Container health probes call the API directly; everything else must come through nginx.
-            if (options.RequireTunnel && !path.StartsWithSegments("/health"))
+            // Container health probes and the backup service's status report (which proves itself with the
+            // backup_host_token Docker secret) call the API directly; everything else must come through nginx.
+            var backupStatusReport = HttpMethods.IsPost(context.Request.Method) &&
+                path.Equals("/api/admin/backup-status", StringComparison.Ordinal);
+            if (options.RequireTunnel && !path.StartsWithSegments("/health") && !backupStatusReport)
             {
                 await Deny(context, "Requests must arrive through the Cloudflare Tunnel.");
                 return;

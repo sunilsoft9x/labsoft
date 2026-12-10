@@ -262,6 +262,11 @@ public sealed class CloudflareAccessTests : IAsyncLifetime
             Assert.True(await IsAccessDenial(await Send(client, "/api/staff", tunnel: false)));
             Assert.Equal(HttpStatusCode.OK, (await Send(client, "/health/live", tunnel: false)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await Send(client, "/health/ready", tunnel: false)).StatusCode);
+            // The backup service reports directly to the API; the endpoint itself demands the host token.
+            var backupReport = await Send(client, "/api/admin/backup-status", tunnel: false, method: HttpMethod.Post);
+            Assert.False(await IsAccessDenial(backupReport));
+            Assert.Equal(HttpStatusCode.Unauthorized, backupReport.StatusCode);
+            Assert.True(await IsAccessDenial(await Send(client, "/api/admin/backup-status", tunnel: false)));
         }
 
         await using var lanAllowed = CreateFactory(Keys(), requireTunnel: false);

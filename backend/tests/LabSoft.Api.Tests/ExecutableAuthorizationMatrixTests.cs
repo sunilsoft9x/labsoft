@@ -216,7 +216,9 @@ public sealed partial class AuthenticationTests
                     route.Pattern.StartsWith("/api/exports/", StringComparison.Ordinal) ||
                     route.Pattern.Equals("/api/transfers", StringComparison.Ordinal) ||
                     route.Pattern.Equals("/api/labels", StringComparison.Ordinal);
-                var valid = allowed
+                var valid = route.Access == Access.BackupHostToken
+                    ? response.StatusCode == HttpStatusCode.Unauthorized
+                    : allowed
                     ? response.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) &&
                         (!hidden || response.StatusCode != HttpStatusCode.NotFound) &&
                         (int)response.StatusCode < 500
@@ -324,6 +326,7 @@ public sealed partial class AuthenticationTests
     private static HashSet<MatrixPrincipal> Allowed(Access access) => access switch
     {
         Access.Public => [.. Enum.GetValues<MatrixPrincipal>()],
+        Access.BackupHostToken => [],
         Access.AnyIdentity => [.. Enum.GetValues<MatrixPrincipal>().Where(p => p != MatrixPrincipal.Anonymous)],
         Access.Staff => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.DepartmentHeadOther,
             MatrixPrincipal.Incharge, MatrixPrincipal.Instructor, MatrixPrincipal.Attendant, MatrixPrincipal.ForeignLabStaff],
