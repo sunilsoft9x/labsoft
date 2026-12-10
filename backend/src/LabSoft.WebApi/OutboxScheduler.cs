@@ -25,9 +25,16 @@ public sealed class OutboxScheduler(
         }
         var storage = services.GetRequiredService<JobStorage>();
         var manager = new RecurringJobManager(storage);
+        var ist = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
         manager.AddOrUpdate("outbox", Job.FromExpression<OutboxDispatcher>(
             job => job.RunAsync(CancellationToken.None)), "* * * * *",
-            new RecurringJobOptions { TimeZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata") });
+            new RecurringJobOptions { TimeZone = ist });
+        manager.AddOrUpdate("hourly-reminders", Job.FromExpression<ReminderJobs>(
+            job => job.HourlyAsync(CancellationToken.None)), "*/5 * * * *",
+            new RecurringJobOptions { TimeZone = ist });
+        manager.AddOrUpdate("days-reminders", Job.FromExpression<ReminderJobs>(
+            job => job.DaysAsync(CancellationToken.None)), "0 9 * * *",
+            new RecurringJobOptions { TimeZone = ist });
         server = new BackgroundJobServer(new BackgroundJobServerOptions
         {
             Activator = services.GetRequiredService<JobActivator>()

@@ -81,6 +81,7 @@ static string RequireConnectionString(IServiceProvider services) =>
         builder.Services.AddScoped<LabLifecycleService>();
         builder.Services.AddSingleton<LabelPdfRenderer>();
         builder.Services.AddScoped<OutboxDispatcher>();
+        builder.Services.AddScoped<ReminderJobs>();
         builder.Services.AddScoped<IMailSender>(sp =>
         {
             var configuration = sp.GetRequiredService<IConfiguration>();
