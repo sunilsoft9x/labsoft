@@ -35,9 +35,27 @@ public sealed class OutboxScheduler(
         return Task.CompletedTask;
     }
 
-    public Task StopAsync(CancellationToken cancellationToken)
+    public async Task StopAsync(CancellationToken cancellationToken)
     {
-        server?.Dispose();
-        return Task.CompletedTask;
+        if (server is not { } running) return;
+        server = null;
+        // Stop the way Hangfire's own hosted service does: signal, then wait asynchronously and only
+        // until the host's shutdown timeout. BackgroundJobServer.Dispose() alone waits with an
+        // infinite timeout on a blocked thread, which hung the test host in CI (seen on T-29).
+        running.SendStop();
+        try
+        {
+            await running.WaitForShutdownAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            logger.LogWarning("Outbox scheduler did not stop before the host shutdown timeout.");
+        }
+        finally
+        {
+            // WaitForShutdownAsync marks the server as awaited, so Dispose releases resources
+            // without starting a second, unbounded wait.
+            running.Dispose();
+        }
     }
 }
