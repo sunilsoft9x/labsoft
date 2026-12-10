@@ -283,6 +283,7 @@ if (!migrate && !seed)
     app.MapInventoryEndpoints();
     app.MapLabelEndpoints();
     app.MapIssueEndpoints();
+    app.MapIncidentEndpoints();
 }
 
 app.Run();

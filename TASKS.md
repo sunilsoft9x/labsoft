@@ -106,7 +106,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Guide 4.5. Department Head fallback approval recorded as fallback.
   Done when: no stock moves before handover; requester cannot approve own request; extension limited by lab settings.
 
-- [ ] **T-23 Incidents and write-offs** · Tool: Copilot · Depends: T-15 · Risk: High
+- [x] **T-23 Incidents and write-offs** · Tool: Copilot · Depends: T-15 · Risk: High
   Report and decide (write-off, recovered, reject) per Guide 4.4; Department Head CC above the department's value threshold.
   Done when: tests for all three decisions keep the conservation invariant; reporter cannot decide own incident.
 

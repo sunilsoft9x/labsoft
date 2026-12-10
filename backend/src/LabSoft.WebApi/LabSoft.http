@@ -29,6 +29,8 @@ X-CSRF-TOKEN: <request-token>
 @csrf = <request-token>
 @studentId = 00000000-0000-0000-0000-000000000007
 @issueId = 00000000-0000-0000-0000-000000000008
+@issueLineId = 00000000-0000-0000-0000-000000000009
+@incidentId = 00000000-0000-0000-0000-000000000010
 
 ### Request a Days loan
 POST {{baseUrl}}/api/labs/{{labId}}/issue-requests
@@ -76,6 +78,22 @@ Idempotency-Key: days-extend-1
 Content-Type: application/json
 
 { "days": 1 }
+
+### Report damage or loss against an issued line
+POST {{baseUrl}}/api/issue-lines/{{issueLineId}}/incidents
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: incident-report-1
+Content-Type: application/json
+
+{ "type": "Damaged", "quantity": 1, "notes": "Returned with a damaged casing." }
+
+### Decide a reported incident
+POST {{baseUrl}}/api/incidents/{{incidentId}}/decision
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: incident-decision-1
+Content-Type: application/json
+
+{ "decision": "WriteOff", "notes": "Repair is not economical." }
 
 ### List departments
 GET {{baseUrl}}/api/departments

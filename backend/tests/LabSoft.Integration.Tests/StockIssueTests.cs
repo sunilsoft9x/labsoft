@@ -3,10 +3,12 @@ using LabSoft.Domain;
 using LabSoft.Domain.Entities;
 using LabSoft.Infrastructure.Authorization;
 using LabSoft.Infrastructure.Ledger;
+using LabSoft.Infrastructure.Notifications;
 using LabSoft.Infrastructure.Persistence;
 using LabSoft.Infrastructure.Stock;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using MimeKit;
 using Testcontainers.PostgreSql;
 
 namespace LabSoft.Integration.Tests;
@@ -100,6 +102,76 @@ public sealed class StockIssueTests(StockIssueFixture fixture) : IClassFixture<S
         var error = await Assert.ThrowsAsync<IssueLimitExceededException>(
             () => fixture.IssueAsync([new(item, 1, null)]));
         Assert.Equal(5, error.Outstanding);
+    }
+
+    [Theory]
+    [InlineData(IncidentDecision.WriteOff, IncidentStatus.WrittenOff)]
+    [InlineData(IncidentDecision.Recovered, IncidentStatus.Recovered)]
+    [InlineData(IncidentDecision.Reject, IncidentStatus.Rejected)]
+    public async Task IncidentDecisions_PreserveConservation(
+        IncidentDecision decision, IncidentStatus expectedStatus)
+    {
+        var item = await fixture.CreateItemAsync(10);
+        var issue = await fixture.IssueAsync([new(item, 3, null)]);
+        var incidentId = await fixture.ReportIncidentAsync(issue.Id, 1);
+        await AssertConservationAsync(item);
+
+        var result = await fixture.DecideIncidentAsync(incidentId, decision);
+
+        Assert.Equal(expectedStatus, result.Status);
+        Assert.Equal(fixture.InchargeId, result.DecidedBy);
+        await AssertConservationAsync(item);
+
+        await using var db = fixture.CreateDb();
+        var savedItem = await db.Items.SingleAsync(candidate => candidate.Id == item);
+        Assert.Equal(decision == IncidentDecision.WriteOff ? 9 : 10, savedItem.TotalQty);
+        Assert.Equal(decision == IncidentDecision.Recovered ? 8 : 7, savedItem.AvailableQty);
+        Assert.Equal(
+            decision switch
+            {
+                IncidentDecision.WriteOff => StockAction.WriteOff,
+                IncidentDecision.Recovered => StockAction.IncidentRecovered,
+                IncidentDecision.Reject => StockAction.IncidentReported,
+                _ => throw new ArgumentOutOfRangeException(nameof(decision))
+            },
+            await db.StockLedger.Where(entry => entry.ReferenceType == "incident" && entry.ReferenceId == incidentId)
+                .OrderBy(entry => entry.Sequence).Select(entry => entry.Action).LastAsync());
+    }
+
+    [Fact]
+    public async Task Reporter_CannotDecideOwnIncident()
+    {
+        var item = await fixture.CreateItemAsync(10);
+        var issue = await fixture.IssueAsync([new(item, 3, null)]);
+        var incidentId = await fixture.ReportIncidentAsync(issue.Id, 1, fixture.InchargeId);
+
+        var error = await Assert.ThrowsAsync<IssueConflictException>(
+            () => fixture.DecideIncidentAsync(incidentId, IncidentDecision.WriteOff, fixture.InchargeId));
+
+        Assert.Equal("reporter_cannot_decide", error.Code);
+        await using var db = fixture.CreateDb();
+        var incident = await db.Incidents.SingleAsync(candidate => candidate.Id == incidentId);
+        Assert.Equal(IncidentStatus.Reported, incident.Status);
+        Assert.Null(incident.DecidedBy);
+        await AssertConservationAsync(item);
+    }
+
+    [Fact]
+    public async Task IncidentReport_CcDepartmentHeadAboveWriteoffThreshold()
+    {
+        var item = await fixture.CreateItemAsync(10, averageUnitCost: 10);
+        var issue = await fixture.IssueAsync([new(item, 3, null)]);
+
+        var incidentId = await fixture.ReportIncidentAsync(issue.Id, 2);
+
+        await using var db = fixture.CreateDb();
+        var message = await db.NotificationOutbox.SingleAsync(outbox =>
+            outbox.DedupeKey == $"incident:{incidentId}:incharge@chitkara.edu.in");
+        Assert.Contains("head@chitkara.edu.in", message.CcAddresses);
+        var mail = await new ReceiptRenderer(db, "noreply@chitkara.edu.in", [])
+            .RenderAsync(message, CancellationToken.None);
+        Assert.Contains("head@chitkara.edu.in", mail.Cc.Mailboxes.Select(address => address.Address));
+        Assert.Contains("Notes: test", Assert.IsType<TextPart>(mail.Body).Text);
     }
 
     [Fact]
@@ -230,6 +302,23 @@ public sealed class StockIssueTests(StockIssueFixture fixture) : IClassFixture<S
         catch (IssueLimitExceededException) { return false; }
         catch (IssueConflictException exception) when (exception.Code == "insufficient_stock") { return false; }
     }
+
+    private async Task AssertConservationAsync(Guid itemId)
+    {
+        await using var db = fixture.CreateDb();
+        var item = await db.Items.SingleAsync(candidate => candidate.Id == itemId);
+        var openLines = await db.IssueLines.Where(line =>
+            line.ItemId == itemId && line.LineStatus == IssueLineStatus.Open).ToListAsync();
+        var reportedIncidentQuantity = await db.Incidents
+            .Where(incident => db.IssueLines.Any(line =>
+                line.Id == incident.IssueLineId && line.ItemId == itemId) &&
+                incident.Status == IncidentStatus.Reported)
+            .SumAsync(incident => (decimal?)incident.Quantity) ?? 0;
+        var outstanding = openLines.Sum(StockMath.Out) + reportedIncidentQuantity;
+
+        Assert.InRange(item.AvailableQty, 0, item.TotalQty);
+        Assert.Equal(item.TotalQty - item.AvailableQty, outstanding);
+    }
 }
 
 public sealed class StockIssueFixture : IAsyncLifetime
@@ -240,18 +329,26 @@ public sealed class StockIssueFixture : IAsyncLifetime
     private readonly Guid labId = Guid.CreateVersion7();
     private readonly Guid studentId = Guid.CreateVersion7();
     private readonly Guid staffId = Guid.CreateVersion7();
+    private readonly Guid inchargeId = Guid.CreateVersion7();
     private static readonly TimeProvider Clock = new FixedClock();
+    public Guid InchargeId => inchargeId;
 
     public async Task InitializeAsync()
     {
         await postgres.StartAsync();
         await using var db = CreateDb();
         await db.Database.MigrateAsync();
-        db.Departments.Add(new Department { Id = departmentId, Code = "TEST", Name = "Test" });
+        db.Departments.Add(new Department
+        {
+            Id = departmentId, Code = "TEST", Name = "Test", HodEmail = "head@chitkara.edu.in",
+            WriteoffEscalationValue = 15
+        });
         db.Labs.Add(new Lab { Id = labId, DepartmentId = departmentId, Code = "TEST-LAB", ShortCode = "TEST", Name = "Test", Location = "Test" });
         db.Students.Add(new Student { Id = studentId, RollNo = "2110999999", Email = "student@chitkara.edu.in", FullName = "Student", Program = "Test", Batch = "2026" });
         db.StaffUsers.Add(new StaffUser { Id = staffId, Email = "staff@chitkara.edu.in", FullName = "Staff" });
+        db.StaffUsers.Add(new StaffUser { Id = inchargeId, Email = "incharge@chitkara.edu.in", FullName = "Incharge" });
         db.StaffLabRoles.Add(new StaffLabRole { UserId = staffId, LabId = labId, Role = LabRole.LabAttendant });
+        db.StaffLabRoles.Add(new StaffLabRole { UserId = inchargeId, LabId = labId, Role = LabRole.LabIncharge });
         db.Units.Add(new Unit { Code = "pcs", Label = "pieces", AllowsFraction = false });
         db.Units.Add(new Unit { Code = "m", Label = "metres", AllowsFraction = true });
         db.LabSettings.Add(new LabSettings { WorkingDays = [1, 2, 3, 4, 5, 6, 7] });
@@ -262,13 +359,15 @@ public sealed class StockIssueFixture : IAsyncLifetime
         .UseNpgsql(postgres.GetConnectionString()).UseSnakeCaseNamingConvention().Options);
 
     public async Task<Guid> CreateItemAsync(decimal quantity, decimal? limit = null,
-        ItemKind kind = ItemKind.Returnable, string unitCode = "pcs", ItemTracking tracking = ItemTracking.Bulk)
+        ItemKind kind = ItemKind.Returnable, string unitCode = "pcs", ItemTracking tracking = ItemTracking.Bulk,
+        decimal averageUnitCost = 0)
     {
         await using var db = CreateDb();
         var item = new Item
         {
             LabId = labId, Sku = Guid.NewGuid().ToString("N"), Name = "Test item", Category = "Test",
-            Kind = kind, Tracking = tracking, UnitCode = unitCode, MaxQtyPerStudent = limit
+            Kind = kind, Tracking = tracking, UnitCode = unitCode, MaxQtyPerStudent = limit,
+            AverageUnitCost = averageUnitCost
         };
         db.Items.Add(item);
         await db.SaveChangesAsync();
@@ -343,18 +442,35 @@ public sealed class StockIssueFixture : IAsyncLifetime
         });
     }
 
-    public async Task ReportIncidentAsync(Guid issueId, decimal quantity)
+    public async Task<Guid> ReportIncidentAsync(Guid issueId, decimal quantity, Guid? actorId = null)
     {
         await using var db = CreateDb();
-        var line = await db.IssueLines.SingleAsync(line => line.IssueId == issueId);
-        line.QuantityIncident = quantity;
-        db.Incidents.Add(new Incident
-        {
-            LabId = labId, IssueLineId = line.Id, Type = IncidentType.Damaged,
-            Quantity = quantity, Notes = "test", Status = IncidentStatus.Reported,
-            ReportedBy = staffId, ReportedAt = DateTime.UtcNow
-        });
-        await db.SaveChangesAsync();
+        var lineId = await db.IssueLines.Where(line => line.IssueId == issueId)
+            .Select(line => line.Id).SingleAsync();
+        var current = new TestUser(actorId ?? staffId);
+        var permissions = new PermissionService(db, new PermissionCache());
+        var service = new StockService(db, new LabGuard(current, permissions), current, new LedgerWriter(db), Clock);
+        var runner = new TxRunner(db, NullLogger<TxRunner>.Instance);
+        var incident = await runner.RunAsync(new DatabaseScope([labId], false),
+            token => service.ReportIncidentAsync(lineId,
+                new ReportIncidentCommand(IncidentType.Damaged, quantity, "test"),
+                cancellationToken: token));
+        return incident.Id;
+    }
+
+    public async Task<(IncidentStatus Status, Guid? DecidedBy)> DecideIncidentAsync(
+        Guid incidentId, IncidentDecision decision, Guid? actorId = null)
+    {
+        await using var db = CreateDb();
+        var current = new TestUser(actorId ?? inchargeId);
+        var permissions = new PermissionService(db, new PermissionCache());
+        var service = new StockService(db, new LabGuard(current, permissions), current, new LedgerWriter(db), Clock);
+        var runner = new TxRunner(db, NullLogger<TxRunner>.Instance);
+        var result = await runner.RunAsync(new DatabaseScope([labId], false),
+            token => service.DecideIncidentAsync(incidentId,
+                new DecideIncidentCommand(decision, "test decision"),
+                cancellationToken: token));
+        return (result.Status, actorId ?? inchargeId);
     }
 
     public async Task DisposeAsync() => await postgres.DisposeAsync();
