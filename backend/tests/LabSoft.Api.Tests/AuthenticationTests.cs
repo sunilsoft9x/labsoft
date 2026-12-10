@@ -32,6 +32,7 @@ public sealed partial class AuthenticationTests : IAsyncLifetime
     private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:18.7-bookworm")
         .WithDatabase("labsoft").WithUsername("labsoft_owner").WithPassword("labsoft_test_password").Build();
     private readonly RSA rsa = RSA.Create(2048);
+    private readonly byte[] mobileSigningKey = RandomNumberGenerator.GetBytes(48);
     private readonly Guid staffId = Guid.CreateVersion7();
     private readonly Guid headId = Guid.CreateVersion7();
     private readonly Guid observerId = Guid.CreateVersion7();
@@ -117,7 +118,8 @@ public sealed partial class AuthenticationTests : IAsyncLifetime
                 ["ConnectionStrings:Db"] = applicationConnection,
                 ["Google:ClientIds:0"] = "web-client",
                 ["Google:ClientIds:1"] = "android-client",
-                ["Authentication:GoogleHostedDomain"] = "chitkara.edu.in"
+                ["Authentication:GoogleHostedDomain"] = "chitkara.edu.in",
+                ["Authentication:MobileJwtSigningKey"] = Convert.ToBase64String(mobileSigningKey)
             }));
             builder.ConfigureServices(services =>
             {
@@ -161,6 +163,96 @@ public sealed partial class AuthenticationTests : IAsyncLifetime
         Assert.DoesNotContain("subject-one", body, StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.Forbidden, (await Login(client, IssueToken(subject: "subject-two"))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task MobileGoogleLogin_RefreshRotationReuseRevokesFamilyAndStudentsAreRefused()
+    {
+        using var client = CreateClient();
+        using var loginResponse = await client.PostAsJsonAsync(
+            "/api/auth/mobile/google",
+            new { idToken = IssueToken() });
+
+        Assert.Equal(HttpStatusCode.OK, loginResponse.StatusCode);
+        var firstPair = await loginResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var firstAccessToken = firstPair.GetProperty("accessToken").GetString()!;
+        var firstRefreshToken = firstPair.GetProperty("refreshToken").GetString()!;
+
+        var handler = new JsonWebTokenHandler();
+        var accessValidation = await handler.ValidateTokenAsync(firstAccessToken, new TokenValidationParameters
+        {
+            ValidIssuer = "labsoft-api",
+            ValidAudience = "labsoft-mobile",
+            IssuerSigningKey = new SymmetricSecurityKey(mobileSigningKey),
+            ValidateLifetime = false
+        });
+        Assert.True(accessValidation.IsValid);
+        Assert.Equal(staffId.ToString(), accessValidation.ClaimsIdentity.FindFirst("sub")?.Value);
+        Assert.Equal("staff", accessValidation.ClaimsIdentity.FindFirst("kind")?.Value);
+        var accessJwt = handler.ReadJsonWebToken(firstAccessToken);
+        Assert.Equal(TimeSpan.FromMinutes(15), accessJwt.ValidTo - accessJwt.ValidFrom);
+        using (var meRequest = new HttpRequestMessage(HttpMethod.Get, "/api/me"))
+        {
+            meRequest.Headers.Add("Authorization", $"Bearer {firstAccessToken}");
+            using var meResponse = await client.SendAsync(meRequest);
+            Assert.Equal(HttpStatusCode.OK, meResponse.StatusCode);
+        }
+
+        await using (var db = NewOwnerContext())
+        {
+            var firstStoredToken = await db.RefreshTokens.SingleAsync(token =>
+                token.TokenHash.SequenceEqual(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(firstRefreshToken))));
+            Assert.Equal(TimeSpan.FromDays(30), firstStoredToken.ExpiresAt - firstStoredToken.CreatedAt);
+            Assert.Null(firstStoredToken.UsedAt);
+        }
+
+        using var refreshResponse = await client.PostAsJsonAsync(
+            "/api/auth/mobile/refresh",
+            new { refreshToken = firstRefreshToken });
+        Assert.Equal(HttpStatusCode.OK, refreshResponse.StatusCode);
+        var secondPair = await refreshResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var secondRefreshToken = secondPair.GetProperty("refreshToken").GetString()!;
+        Assert.NotEqual(firstRefreshToken, secondRefreshToken);
+
+        using var reuseResponse = await client.PostAsJsonAsync(
+            "/api/auth/mobile/refresh",
+            new { refreshToken = firstRefreshToken });
+        Assert.Equal(HttpStatusCode.Unauthorized, reuseResponse.StatusCode);
+
+        await using (var db = NewOwnerContext())
+        {
+            var family = await db.RefreshTokens.OrderBy(token => token.CreatedAt).ToListAsync();
+            Assert.Equal(2, family.Count);
+            Assert.Single(family.Select(token => token.FamilyId).Distinct());
+            Assert.All(family, token => Assert.NotNull(token.RevokedAt));
+            Assert.Equal(1, family.Count(token => token.UsedAt is not null));
+        }
+
+        using var revokedRefreshResponse = await client.PostAsJsonAsync(
+            "/api/auth/mobile/refresh",
+            new { refreshToken = secondRefreshToken });
+        Assert.Equal(HttpStatusCode.Unauthorized, revokedRefreshResponse.StatusCode);
+
+        using var studentResponse = await client.PostAsJsonAsync(
+            "/api/auth/mobile/google",
+            new { idToken = IssueToken(email: "student@chitkara.edu.in", subject: "student-subject") });
+        Assert.Equal(HttpStatusCode.Forbidden, studentResponse.StatusCode);
+
+        using var unknownRefreshResponse = await client.PostAsJsonAsync(
+            "/api/auth/mobile/refresh",
+            new { refreshToken = "unknown-refresh-token" });
+        Assert.Equal(HttpStatusCode.Unauthorized, unknownRefreshResponse.StatusCode);
+
+        await using (var db = NewOwnerContext())
+        {
+            await db.StaffUsers.Where(user => user.Id == staffId)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.IsActive, false));
+        }
+
+        using var inactiveMeRequest = new HttpRequestMessage(HttpMethod.Get, "/api/me");
+        inactiveMeRequest.Headers.Add("Authorization", $"Bearer {firstAccessToken}");
+        using var inactiveMeResponse = await client.SendAsync(inactiveMeRequest);
+        Assert.Equal(HttpStatusCode.Unauthorized, inactiveMeResponse.StatusCode);
     }
 
     [Fact]

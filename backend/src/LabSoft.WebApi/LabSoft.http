@@ -6,6 +6,18 @@ Content-Type: application/json
 
 { "idToken": "<google-id-token>" }
 
+### Exchange a Google ID token for staff-only mobile tokens
+POST {{baseUrl}}/api/auth/mobile/google
+Content-Type: application/json
+
+{ "idToken": "<google-id-token>" }
+
+### Rotate a mobile refresh token (each token can be used once)
+POST {{baseUrl}}/api/auth/mobile/refresh
+Content-Type: application/json
+
+{ "refreshToken": "<opaque-refresh-token>" }
+
 ### Fetch current identity and lab permissions using the session cookie
 GET {{baseUrl}}/api/me
 

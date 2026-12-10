@@ -114,6 +114,7 @@ static string RequireConnectionString(IServiceProvider services) =>
         builder.Services.AddHostedService<OutboxScheduler>();
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<IMeService, MeService>();
+        builder.Services.AddScoped<IMobileAuthService, MobileAuthService>();
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<ICurrentUser, CurrentUser>();
         builder.Services.AddSingleton<PermissionCache>();
@@ -123,7 +124,20 @@ static string RequireConnectionString(IServiceProvider services) =>
         builder.Services.AddGoogleOidcConfiguration();
         builder.Services.AddSingleton(sp => new PostgresTicketStore(
             sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>()));
-        builder.Services.AddAuthentication("web").AddCookie("web", options =>
+        builder.Services.AddAuthentication(options =>
+            {
+                options.DefaultScheme = "session-or-mobile";
+                options.DefaultChallengeScheme = "session-or-mobile";
+            })
+            .AddPolicyScheme("session-or-mobile", null, options =>
+            {
+                options.ForwardDefaultSelector = context =>
+                    context.Request.Headers.Authorization.ToString().StartsWith(
+                        "Bearer ", StringComparison.OrdinalIgnoreCase)
+                        ? "mobile"
+                        : "web";
+            })
+            .AddCookie("web", options =>
         {
             options.Cookie.Name = "__Host-labsoft";
             options.Cookie.HttpOnly = true;
@@ -161,7 +175,9 @@ static string RequireConnectionString(IServiceProvider services) =>
                     await context.HttpContext.SignOutAsync("web");
                 }
             };
-        });
+        })
+            .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, MobileJwtAuthenticationHandler>(
+                "mobile", _ => { });
         builder.Services.AddOptions<CookieAuthenticationOptions>("web")
             .Configure<PostgresTicketStore>((options, store) => options.SessionStore = store);
         builder.Services.AddAuthorization();

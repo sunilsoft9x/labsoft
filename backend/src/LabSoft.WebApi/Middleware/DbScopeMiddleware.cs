@@ -16,6 +16,8 @@ public sealed class DbScopeMiddleware(RequestDelegate next)
     {
         var cancellationToken = context.RequestAborted;
         var scope = await ResolveScopeAsync(context.User, db, cancellationToken);
+        var commitOnUnauthorized =
+            context.GetEndpoint()?.Metadata.GetMetadata<CommitOnUnauthorizedAttribute>() is not null;
         context.Request.EnableBuffering();
         var originalBody = context.Response.Body;
 
@@ -46,7 +48,8 @@ public sealed class DbScopeMiddleware(RequestDelegate next)
             },
             cancellationToken,
             shouldCommit: bufferedResponse =>
-                bufferedResponse.StatusCode is >= StatusCodes.Status200OK and < StatusCodes.Status300MultipleChoices);
+                bufferedResponse.StatusCode is >= StatusCodes.Status200OK and < StatusCodes.Status300MultipleChoices ||
+                commitOnUnauthorized && bufferedResponse.StatusCode == StatusCodes.Status401Unauthorized);
 
         context.Response.Clear();
         context.Response.StatusCode = response.StatusCode;
@@ -120,3 +123,5 @@ public sealed class DbScopeMiddleware(RequestDelegate next)
 
     private sealed record BufferedResponse(int StatusCode, Dictionary<string, StringValues> Headers, byte[] Body);
 }
+
+internal sealed class CommitOnUnauthorizedAttribute : Attribute;
