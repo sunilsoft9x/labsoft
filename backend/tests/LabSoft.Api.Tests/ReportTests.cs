@@ -159,15 +159,18 @@ public sealed partial class AuthenticationTests
         Assert.Equal(row.GetProperty("total").GetDecimal(),
             quietJson.RootElement.GetProperty("rows").EnumerateArray().Single().GetProperty("total").GetDecimal());
 
+        var beforeArchive = DateTimeOffset.UtcNow;
         await using (var db = NewOwnerContext())
         {
             var lab = await db.Labs.SingleAsync(l => l.Id == labId);
             lab.Status = LabStatus.Archived;
-            lab.ArchivedAt = DateTime.UtcNow;
+            lab.ArchivedAt = beforeArchive.UtcDateTime.AddSeconds(1);
             await db.SaveChangesAsync();
         }
         var from = Uri.EscapeDataString(end.AddMinutes(-2).ToString("O"));
-        using var historical = await admin.GetAsync($"{stockUrl}&from={from}");
+        var asOf = Uri.EscapeDataString(beforeArchive.ToString("O"));
+        using var historical = await admin.GetAsync(
+            $"/api/reports/stock-register?labId={labId}&from={from}&to={asOf}");
         Assert.Equal(HttpStatusCode.OK, historical.StatusCode);
         using var historicalJson = JsonDocument.Parse(await historical.Content.ReadAsStringAsync());
         Assert.EndsWith("(archived)", historicalJson.RootElement.GetProperty("rows")[0].GetProperty("lab").GetString());
