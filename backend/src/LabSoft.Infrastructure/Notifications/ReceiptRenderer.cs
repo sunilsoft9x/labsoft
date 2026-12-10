@@ -71,6 +71,37 @@ public sealed class ReceiptRenderer(AppDbContext db, string from, byte[] hmacKey
             return mail;
         }
 
+        if (message.Template is "HourlyPreDue" or "HourlyOverdue" or "DaysAdvance" or "DaysOverdue")
+        {
+            var reminderIssueId = message.Payload.RootElement.GetProperty("issueId").GetGuid();
+            var reminder = await (
+                from row in db.Issues.AsNoTracking()
+                join reminderLab in db.Labs.AsNoTracking() on row.LabId equals reminderLab.Id
+                where row.Id == reminderIssueId
+                select new { row.ReferenceNumber, row.DueAt, LabName = reminderLab.Name }).SingleAsync(cancellationToken);
+            if (reminder.DueAt is null) throw new InvalidOperationException("Reminder issue has no due date.");
+            var overdueDays = message.Template == "DaysOverdue"
+                ? message.Payload.RootElement.GetProperty("overdueDays").GetInt32()
+                : 0;
+            var description = message.Template switch
+            {
+                "HourlyPreDue" => "This hourly issue is due soon.",
+                "HourlyOverdue" => "This hourly issue is overdue. Please return the items to the lab.",
+                "DaysAdvance" => "This Days issue is due within the next 24 hours.",
+                _ => $"This Days issue is overdue by {overdueDays} day(s). Please return the items to the lab."
+            };
+            var issueType = message.Template.StartsWith("Hourly", StringComparison.Ordinal) ? "hourly" : "Days";
+            mail.Subject = $"LabSoft {issueType} reminder for issue #{reminder.ReferenceNumber}";
+            mail.Body = new TextPart("plain")
+            {
+                Text = $"Lab: {reminder.LabName}{Environment.NewLine}" +
+                    $"Issue reference: {reminder.ReferenceNumber}{Environment.NewLine}" +
+                    $"Due: {FormatIst(reminder.DueAt.Value)}{Environment.NewLine}" +
+                    description
+            };
+            return mail;
+        }
+
         if (message.Template is not ("IssueReceipt" or "ReturnReceipt"))
             throw new InvalidOperationException($"Unknown notification template: {message.Template}");
         if (hmacKey.Length == 0) throw new InvalidOperationException("Receipt HMAC key is required.");

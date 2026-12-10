@@ -218,7 +218,16 @@ public sealed class OutboxTests(OutboxFixture fixture) : IClassFixture<OutboxFix
             })));
         using var client = factory.CreateClient();
         using var connection = factory.Services.GetRequiredService<JobStorage>().GetConnection();
-        Assert.Contains("outbox", connection.GetAllItemsFromSet("recurring-jobs"));
+        var recurringJobs = connection.GetAllItemsFromSet("recurring-jobs");
+        Assert.Contains("outbox", recurringJobs);
+        Assert.Contains("hourly-reminders", recurringJobs);
+        Assert.Contains("days-reminders", recurringJobs);
+        var hourlySchedule = connection.GetAllEntriesFromHash("recurring-job:hourly-reminders");
+        Assert.Equal("*/5 * * * *", hourlySchedule["Cron"]);
+        Assert.Equal("Asia/Kolkata", hourlySchedule["TimeZoneId"]);
+        var daysSchedule = connection.GetAllEntriesFromHash("recurring-job:days-reminders");
+        Assert.Equal("0 9 * * *", daysSchedule["Cron"]);
+        Assert.Equal("Asia/Kolkata", daysSchedule["TimeZoneId"]);
         var item = await fixture.Stock.CreateItemAsync(1);
         var issue = await fixture.Stock.IssueAsync([new(item, 1, null)]);
         factory.Services.GetRequiredService<IBackgroundJobClient>()
