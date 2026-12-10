@@ -26,6 +26,11 @@ public sealed class AuthorizationMatrixTests(WebApplicationFactory<Program> fact
         new("POST", "/api/issue-requests/{issueId:guid}/handover", Access.HourlyIssuer),
         new("POST", "/api/issues/{issueId:guid}/extend", Access.DaysApprover),
         new("POST", "/api/labs/{labId:guid}/issue-requests", Access.DaysRequester),
+        new("POST", "/api/labs/{labId:guid}/purchase-orders", Access.PoRequester),
+        new("PUT", "/api/purchase-orders/{id:guid}", Access.PoRequester),
+        new("POST", "/api/purchase-orders/{id:guid}/request", Access.PoRequester),
+        new("POST", "/api/purchase-orders/{id:guid}/approve", Access.PoApprover),
+        new("POST", "/api/purchase-orders/{id:guid}/receipts", Access.PoReceiver),
         new("GET", "/api/departments", Access.Staff),
         new("GET", "/api/departments/{id:guid}", Access.Staff),
         new("POST", "/api/departments", Access.SuperAdmin),
@@ -158,6 +163,9 @@ public sealed class AuthorizationMatrixTests(WebApplicationFactory<Program> fact
         RequestCanceller,
         AbsenceManager,
         IncidentReporter,
-        IncidentApprover
+        IncidentApprover,
+        PoRequester,
+        PoApprover,
+        PoReceiver
     }
 }

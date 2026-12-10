@@ -38,7 +38,8 @@ public sealed partial class AuthenticationTests
     private async Task<MatrixIds> SeedMatrixAsync()
     {
         var ids = new MatrixIds(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(),
-            Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+            Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(),
+            Guid.CreateVersion7(), Guid.CreateVersion7());
         await using var db = NewOwnerContext();
         db.Labs.Add(new Lab
         {
@@ -87,6 +88,16 @@ public sealed partial class AuthenticationTests
             Quantity = 1, Notes = "Authorization matrix incident", Status = IncidentStatus.Reported,
             ReportedBy = observerId, ReportedAt = now
         });
+        db.PurchaseOrders.Add(new PurchaseOrder
+        {
+            Id = ids.PurchaseOrder, LabId = labId, PoNumber = "MATRIX-EXISTING-PO",
+            VendorName = "Matrix vendor", Status = PurchaseOrderStatus.Draft, RequestedBy = instructorId
+        });
+        db.PurchaseOrderLines.Add(new PurchaseOrderLine
+        {
+            Id = ids.PurchaseOrderLine, PoId = ids.PurchaseOrder, ItemId = ids.Item,
+            QuantityOrdered = 2, UnitCost = 1
+        });
         var ledger = new LedgerWriter(db);
         await ledger.ApplyAsync(item, null, StockAction.OpeningBalance, 1, 1, "Seed", ids.Item,
             departmentId, actorId: staffId);
@@ -109,8 +120,13 @@ public sealed partial class AuthenticationTests
         var routes = Matrix.OrderBy(route => route.Pattern switch
         {
             "/api/departments/{departmentId:guid}/courses/{courseId:guid}/deactivate" => 1,
-            "/api/auth/google" => 2,
-            "/api/auth/logout" => 3,
+            "/api/labs/{labId:guid}/purchase-orders" => 2,
+            "/api/purchase-orders/{id:guid}" => 3,
+            "/api/purchase-orders/{id:guid}/request" => 4,
+            "/api/purchase-orders/{id:guid}/approve" => 5,
+            "/api/purchase-orders/{id:guid}/receipts" => 6,
+            "/api/auth/google" => 7,
+            "/api/auth/logout" => 8,
             _ => 0
         });
         foreach (var route in routes)
@@ -151,6 +167,7 @@ public sealed partial class AuthenticationTests
                     route.Pattern.StartsWith("/api/issues/", StringComparison.Ordinal) ||
                     route.Pattern.StartsWith("/api/issue-lines/", StringComparison.Ordinal) ||
                     route.Pattern.StartsWith("/api/incidents/", StringComparison.Ordinal) ||
+                    route.Pattern.StartsWith("/api/purchase-orders/", StringComparison.Ordinal) ||
                     route.Pattern.Equals("/api/labels", StringComparison.Ordinal);
                 var valid = allowed
                     ? response.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) &&
@@ -175,6 +192,8 @@ public sealed partial class AuthenticationTests
                 "labId" => labId.ToString(),
                 "departmentId" => departmentId.ToString(),
                 "itemId" => ids.Item.ToString(),
+                "id" when pattern.StartsWith("/api/purchase-orders/", StringComparison.Ordinal) =>
+                    ids.PurchaseOrder.ToString(),
                 "courseId" => ids.Course.ToString(),
                 "issueId" => issueId.ToString(),
                 "id" when pattern.StartsWith("/api/issue-lines/", StringComparison.Ordinal) => ids.Line.ToString(),
@@ -212,6 +231,15 @@ public sealed partial class AuthenticationTests
         "/api/issue-lines/{id:guid}/return" => new { qtyReturned = 1 },
         "/api/issue-lines/{id:guid}/incidents" => new { type = "Damaged", quantity = 1, notes = "Matrix report" },
         "/api/incidents/{id:guid}/decision" => new { decision = "WriteOff", notes = "Matrix decision" },
+        "/api/labs/{labId:guid}/purchase-orders" =>
+            new { poNumber = "MATRIX-NEW-PO", vendorName = "Matrix vendor", notes = "New order",
+                lines = new[] { new { itemId = ids.Item, quantityOrdered = 1, unitCost = 1 } } },
+        "/api/purchase-orders/{id:guid}" =>
+            new { vendorName = "Updated vendor", notes = "Updated order",
+                lines = new[] { new { itemId = ids.Item, quantityOrdered = 2, unitCost = 1 } } },
+        "/api/purchase-orders/{id:guid}/receipts" =>
+            new { lines = new[] { new { lineId = ids.PurchaseOrderLine, quantityReceived = 2, unitCost = 1,
+                assetTags = new[] { "MATRIX-RECEIPT-1", "MATRIX-RECEIPT-2" } } } },
         _ => null
     };
 
@@ -231,6 +259,9 @@ public sealed partial class AuthenticationTests
             [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.Incharge],
         Access.ItemsEditor or Access.DaysApprover => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge],
         Access.IncidentApprover => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge],
+        Access.PoRequester => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge, MatrixPrincipal.Instructor],
+        Access.PoApprover => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge],
+        Access.PoReceiver => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge, MatrixPrincipal.Instructor],
         Access.IncidentReporter =>
             [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge, MatrixPrincipal.Instructor, MatrixPrincipal.Attendant],
         Access.DaysRequester => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge, MatrixPrincipal.Instructor],
@@ -255,7 +286,8 @@ public sealed partial class AuthenticationTests
     };
 
     private sealed record MatrixIds(
-        Guid Item, Guid Asset, Guid Location, Guid Course, Guid OpenIssue, Guid Line, Guid Incident);
+        Guid Item, Guid Asset, Guid Location, Guid Course, Guid OpenIssue, Guid Line, Guid Incident,
+        Guid PurchaseOrder, Guid PurchaseOrderLine);
 
     private enum MatrixPrincipal
     {
