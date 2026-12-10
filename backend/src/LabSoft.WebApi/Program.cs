@@ -79,6 +79,7 @@ static string RequireConnectionString(IServiceProvider services) =>
         builder.Services.AddScoped<StockService>();
         builder.Services.AddScoped<PurchaseOrderService>();
         builder.Services.AddScoped<LabLifecycleService>();
+        builder.Services.AddScoped<IStocktakeService, StocktakeService>();
         builder.Services.AddSingleton<LabelPdfRenderer>();
         builder.Services.AddScoped<OutboxDispatcher>();
         builder.Services.AddScoped<ReminderJobs>();
@@ -291,6 +292,7 @@ if (!migrate && !seed)
     app.MapIncidentEndpoints();
     app.MapPurchaseOrderEndpoints();
     app.MapLabLifecycleEndpoints();
+    app.MapStocktakeEndpoints();
 }
 
 app.Run();

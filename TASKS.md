@@ -126,7 +126,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Daily per-lab digest of threshold crossings; nightly hash-chain and conservation check with alert.
   Done when: crossing below threshold appears in one digest only; a tampered ledger row (trigger disabled in test) is detected.
 
-- [ ] **T-28 Stocktake (shelf audit)** · Tool: Copilot · Depends: T-13, T-07
+- [x] **T-28 Stocktake (shelf audit)** · Tool: Copilot · Depends: T-13, T-07
   Draft counts by location, Incharge review, apply as `StocktakeAdjustment` ledger rows with reason.
   Guide 4.7 "Stocktake (shelf audit)" and the stocktake routes in Guide 4.10.
   Done when: applying a stocktake reconciles counts and writes one ledger row per changed bulk item (one per changed asset unit for serialised items); an issue or return made between count and apply is kept; a second stocktake on the same item after the count is refused with 409 `stocktake_superseded`.

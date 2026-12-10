@@ -13,6 +13,7 @@ public sealed class DomainSchemaTests
         "staff_permission_overrides.effect", "student_holds.reason", "storage_locations.level",
         "items.kind", "items.tracking", "asset_units.status", "purchase_orders.status",
         "issues.issue_type", "issues.status", "issues.identification_method", "issue_lines.line_status",
+        "stocktakes.status",
         "incidents.type", "incidents.status", "stock_ledger.action", "notification_outbox.status"
     ];
 
@@ -43,6 +44,8 @@ public sealed class DomainSchemaTests
             ["staff_permission_overrides"] = ["user_id", "lab_id", "permission", "effect", "set_by", "set_at"],
             ["staff_users"] = ["id", "email", "google_sub", "full_name", "is_super_admin", "is_active", "created_at", "updated_at"],
             ["stock_ledger"] = ["seq", "lab_id", "department_id", "item_id", "asset_unit_id", "action", "delta_total", "delta_available", "total_after", "available_after", "ref_type", "ref_id", "actor_id", "client_ip", "notes", "created_at", "prev_hash", "row_hash"],
+            ["stocktake_lines"] = ["stocktake_id", "item_id", "counted_qty", "expected_available", "snapshot_sequence", "counted_asset_unit_ids", "expected_asset_unit_ids"],
+            ["stocktakes"] = ["id", "lab_id", "location_id", "status", "counted_by", "counted_at", "applied_by", "applied_at", "reason", "notes"],
             ["storage_locations"] = ["id", "lab_id", "level", "parent_id", "code", "description", "is_active"],
             ["student_holds"] = ["id", "student_id", "lab_id", "reason", "source_issue_id", "notes", "placed_by", "placed_at", "cleared_by", "cleared_at"],
             ["students"] = ["id", "roll_no", "email", "google_sub", "full_name", "program", "batch", "semester", "phone", "notify_prefs", "is_active", "registry_synced_at", "created_at", "updated_at"],
@@ -69,6 +72,7 @@ public sealed class DomainSchemaTests
         "ck_purchase_order_lines_unit_cost", "ck_purchase_orders_approver", "ck_purchase_orders_status",
         "ck_serialised", "ck_staff_department_roles_role", "ck_staff_lab_roles_role",
         "ck_staff_permission_overrides_effect", "ck_staff_users_email",
+        "ck_stocktake_lines_counted_qty", "ck_stocktakes_status",
         "ck_stock_ledger_action", "ck_storage_locations_level", "ck_storage_locations_parent",
         "ck_student_holds_reason", "ck_students_email", "ck_students_phone", "ck_students_roll_no",
         "ck_students_semester", "ck_qty"
@@ -136,7 +140,9 @@ public sealed class DomainSchemaTests
             "AND NOT index_row.indisunique AND NOT index_row.indisprimary");
         var expectedIndexes = new[]
         {
-            "ix_holds_active", "ix_issues_open", "ix_issues_student", "ix_ledger_item", "ix_outbox_due"
+            "ix_holds_active", "ix_issues_open", "ix_issues_student", "ix_ledger_item", "ix_outbox_due",
+            "ix_stocktake_lines_item_id", "ix_stocktakes_applied_by", "ix_stocktakes_counted_by",
+            "ix_stocktakes_lab_id", "ix_stocktakes_location_id"
         };
         Assert.All(expectedIndexes, index => Assert.Contains(index, actualIndexes));
 
@@ -151,7 +157,7 @@ public sealed class DomainSchemaTests
         Assert.Contains("asset_unit_id IS NOT NULL", openAssetIndex.Definition, StringComparison.Ordinal);
 
         var quantityPrecisions = await ReadQuantityPrecisions(postgres.GetConnectionString());
-        Assert.Equal(17, quantityPrecisions.Length);
+        Assert.Equal(19, quantityPrecisions.Length);
         Assert.All(quantityPrecisions, precision =>
         {
             Assert.Equal(12, precision.Precision);
@@ -182,10 +188,10 @@ public sealed class DomainSchemaTests
         Assert.All(EnumColumns, column => Assert.Equal("text", specialColumnTypes[column]));
 
         var idTypes = await ReadIdTypes(postgres.GetConnectionString());
-        Assert.Equal(19, idTypes.Length);
+        Assert.Equal(20, idTypes.Length);
         Assert.All(idTypes, type => Assert.Equal("uuid", type));
         var idDefaults = await ReadIdDefaults(postgres.GetConnectionString());
-        Assert.Equal(19, idDefaults.Length);
+        Assert.Equal(20, idDefaults.Length);
         Assert.All(idDefaults, value => Assert.Contains("uuidv7()", value, StringComparison.Ordinal));
 
         var identityColumns = await ReadIdentityColumns(postgres.GetConnectionString());
@@ -286,7 +292,8 @@ public sealed class DomainSchemaTests
               AND column_name IN (
                   'total_qty', 'available_qty', 'min_threshold', 'max_qty_per_student', 'qty_ordered', 'qty_received',
                   'qty_issued', 'qty_requested', 'qty_returned', 'qty_consumed', 'qty_incident', 'qty',
-                  'delta_total', 'delta_available', 'total_after', 'available_after')
+                  'delta_total', 'delta_available', 'total_after', 'available_after',
+                  'counted_qty', 'expected_available')
             """,
             reader => (reader.GetInt32(0), reader.GetInt32(1)));
 
@@ -327,7 +334,8 @@ public sealed class DomainSchemaTests
                   ('asset_units', 'status'), ('purchase_orders', 'status'),
                   ('issues', 'issue_type'), ('issues', 'status'), ('issues', 'identification_method'),
                   ('issue_lines', 'line_status'), ('incidents', 'type'), ('incidents', 'status'),
-                  ('stock_ledger', 'action'), ('notification_outbox', 'status'))
+                  ('stock_ledger', 'action'), ('notification_outbox', 'status'),
+                  ('stocktakes', 'status'))
             """,
             reader => (Key: $"{reader.GetString(0)}.{reader.GetString(1)}", Type: reader.GetString(2)));
         return rows.ToDictionary(row => row.Key, row => row.Type, StringComparer.Ordinal);

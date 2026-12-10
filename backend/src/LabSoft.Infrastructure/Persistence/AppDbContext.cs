@@ -31,6 +31,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<IssueLine> IssueLines => Set<IssueLine>();
     public DbSet<Incident> Incidents => Set<Incident>();
     public DbSet<LabTransfer> LabTransfers => Set<LabTransfer>();
+    public DbSet<Stocktake> Stocktakes => Set<Stocktake>();
+    public DbSet<StocktakeLine> StocktakeLines => Set<StocktakeLine>();
     public DbSet<StockLedgerEntry> StockLedger => Set<StockLedgerEntry>();
     public DbSet<AdminAuditLogEntry> AdminAuditLog => Set<AdminAuditLogEntry>();
     public DbSet<NotificationOutboxMessage> NotificationOutbox => Set<NotificationOutboxMessage>();
@@ -463,6 +465,36 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             ConfigureNoAction<LabTransfer, Item, Guid>(e, x => x.ToItemId);
             ConfigureNoAction<LabTransfer, AssetUnit, Guid?>(e, x => x.AssetUnitId);
             ConfigureNoAction<LabTransfer, StaffUser, Guid>(e, x => x.PerformedBy);
+        });
+
+        modelBuilder.Entity<Stocktake>(e =>
+        {
+            e.ToTable("stocktakes", t => t.HasCheckConstraint(
+                "ck_stocktakes_status", "status IN ('Draft','Applied','Cancelled')"));
+            e.HasKey(x => x.Id);
+            ConfigureId(e, x => x.Id);
+            e.Property(x => x.Status).HasConversion<string>().HasDefaultValue(StocktakeStatus.Draft);
+            e.Property(x => x.CountedAt).HasDefaultValueSql("now()");
+            ConfigureNoAction<Stocktake, Lab, Guid>(e, x => x.LabId);
+            ConfigureNoAction<Stocktake, StorageLocation, Guid?>(e, x => x.LocationId);
+            ConfigureNoAction<Stocktake, StaffUser, Guid>(e, x => x.CountedBy);
+            ConfigureNoAction<Stocktake, StaffUser, Guid?>(e, x => x.AppliedBy);
+        });
+
+        modelBuilder.Entity<StocktakeLine>(e =>
+        {
+            e.ToTable("stocktake_lines", t => t.HasCheckConstraint(
+                "ck_stocktake_lines_counted_qty", "counted_qty >= 0"));
+            e.HasKey(x => new { x.StocktakeId, x.ItemId });
+            e.Property(x => x.CountedQty).HasColumnName("counted_qty").HasPrecision(12, 3);
+            e.Property(x => x.ExpectedAvailable).HasColumnName("expected_available").HasPrecision(12, 3);
+            e.Property(x => x.SnapshotSequence).HasColumnName("snapshot_sequence");
+            e.Property(x => x.CountedAssetUnitIds).HasColumnName("counted_asset_unit_ids")
+                .HasColumnType("uuid[]").HasDefaultValueSql("'{}'::uuid[]");
+            e.Property(x => x.ExpectedAssetUnitIds).HasColumnName("expected_asset_unit_ids")
+                .HasColumnType("uuid[]").HasDefaultValueSql("'{}'::uuid[]");
+            ConfigureCascade<StocktakeLine, Stocktake, Guid>(e, x => x.StocktakeId);
+            ConfigureNoAction<StocktakeLine, Item, Guid>(e, x => x.ItemId);
         });
     }
 

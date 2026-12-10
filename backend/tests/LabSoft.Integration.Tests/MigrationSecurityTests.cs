@@ -38,6 +38,9 @@ public sealed class MigrationSecurityTests
         var studentId = Guid.CreateVersion7();
         var issueAId = Guid.CreateVersion7();
         var issueBId = Guid.CreateVersion7();
+        var stocktakeAId = Guid.CreateVersion7();
+        var stocktakeBId = Guid.CreateVersion7();
+        var staffId = Guid.CreateVersion7();
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
@@ -55,6 +58,9 @@ public sealed class MigrationSecurityTests
             ("lab_a", labAId),
             ("lab_b", labBId),
             ("department_id", departmentId));
+        await ExecuteAsync(connection,
+            "INSERT INTO staff_users (id, email, full_name) VALUES (@id, 'stocktake@chitkara.edu.in', 'Stocktake staff')",
+            ("id", staffId));
         await ExecuteAsync(connection, "INSERT INTO units (code, label, allows_fraction) VALUES ('pcs', 'pieces', false)");
         await ExecuteAsync(
             connection,
@@ -67,6 +73,16 @@ public sealed class MigrationSecurityTests
             ("lab_a", labAId),
             ("item_b", itemBId),
             ("lab_b", labBId));
+        await ExecuteAsync(connection,
+            """
+            INSERT INTO stocktakes (id, lab_id, counted_by) VALUES
+                (@stocktake_a, @lab_a, @staff_id), (@stocktake_b, @lab_b, @staff_id);
+            INSERT INTO stocktake_lines (stocktake_id, item_id, counted_qty, expected_available, snapshot_sequence)
+            VALUES (@stocktake_a, @item_a, 1, 0, 0), (@stocktake_b, @item_b, 1, 0, 0);
+            """,
+            ("stocktake_a", stocktakeAId), ("stocktake_b", stocktakeBId),
+            ("lab_a", labAId), ("lab_b", labBId), ("staff_id", staffId),
+            ("item_a", itemAId), ("item_b", itemBId));
 
         await ExecuteAsync(connection, "SELECT set_config('app.bypass_rls', 'on', false)");
         await ExecuteAsync(connection,
@@ -171,6 +187,26 @@ public sealed class MigrationSecurityTests
         await AssertPostgresFailureAsync(connection,
             "INSERT INTO issue_request_lines (issue_id, lab_id, item_id, qty_requested) VALUES (@issue_id, @lab_id, @item_id, 1)",
             "42501", ("issue_id", issueBId), ("lab_id", labBId), ("item_id", itemBId));
+        Assert.Equal(1, await ExecuteScalarAsync<long>(connection,
+            "SELECT count(*) FROM stocktakes WHERE lab_id = @lab_id", ("lab_id", labAId)));
+        Assert.Equal(0, await ExecuteScalarAsync<long>(connection,
+            "SELECT count(*) FROM stocktakes WHERE lab_id = @lab_id", ("lab_id", labBId)));
+        Assert.Equal(1, await ExecuteScalarAsync<long>(connection,
+            "SELECT count(*) FROM stocktake_lines WHERE item_id = @item_id", ("item_id", itemAId)));
+        Assert.Equal(0, await ExecuteScalarAsync<long>(connection,
+            "SELECT count(*) FROM stocktake_lines WHERE item_id = @item_id", ("item_id", itemBId)));
+        await AssertPostgresFailureAsync(connection,
+            """
+            INSERT INTO stocktakes (id, lab_id, counted_by)
+            VALUES (@id, @lab_id, @staff_id)
+            """,
+            "42501", ("id", Guid.CreateVersion7()), ("lab_id", labBId), ("staff_id", staffId));
+        await AssertPostgresFailureAsync(connection,
+            """
+            INSERT INTO stocktake_lines (stocktake_id, item_id, counted_qty, expected_available, snapshot_sequence)
+            VALUES (@stocktake_id, @item_id, 1, 0, 0)
+            """,
+            "42501", ("stocktake_id", stocktakeBId), ("item_id", itemBId));
 
         await ExecuteAsync(
             connection,

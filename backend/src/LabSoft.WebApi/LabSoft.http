@@ -23,6 +23,7 @@ X-CSRF-TOKEN: <request-token>
 @courseId = 00000000-0000-0000-0000-000000000004
 @userId = 00000000-0000-0000-0000-000000000005
 @itemId = 00000000-0000-0000-0000-000000000006
+@serialItemId = 00000000-0000-0000-0000-000000000014
 @itemSku = ADAPTER-1
 @assetTag = DSO-TEK-0007
 @locationCode = IOT01-ALM01-SHF02-BOX04
@@ -33,6 +34,8 @@ X-CSRF-TOKEN: <request-token>
 @incidentId = 00000000-0000-0000-0000-000000000010
 @targetLabId = 00000000-0000-0000-0000-000000000011
 @assetUnitId = 00000000-0000-0000-0000-000000000012
+@serialAssetUnitId = 00000000-0000-0000-0000-000000000015
+@stocktakeId = 00000000-0000-0000-0000-000000000013
 
 ### Transfer shelf stock
 POST {{baseUrl}}/api/transfers
@@ -296,6 +299,43 @@ Idempotency-Key: location-create-1
 Content-Type: application/json
 
 { "level": "Almirah", "parentId": null, "code": "IOT01-ALM01", "description": "Electronics" }
+
+### Save a bulk shelf count for review
+POST {{baseUrl}}/api/labs/{{labId}}/stocktakes
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: stocktake-create-1
+Content-Type: application/json
+
+{ "locationId": null, "notes": "Quarterly shelf audit",
+  "lines": [{ "itemId": "{{itemId}}", "countedQty": 4 }] }
+
+### Save scanned serialised assets for review
+POST {{baseUrl}}/api/labs/{{labId}}/stocktakes
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: stocktake-create-serial-1
+Content-Type: application/json
+
+{ "locationId": null, "notes": "Serialised equipment count",
+  "lines": [{ "itemId": "{{serialItemId}}", "assetUnitIds": ["{{serialAssetUnitId}}"] }] }
+
+### List draft stocktakes
+GET {{baseUrl}}/api/labs/{{labId}}/stocktakes?status=Draft
+
+### Review count-time and current stock
+GET {{baseUrl}}/api/stocktakes/{{stocktakeId}}
+
+### Apply a reviewed stocktake
+POST {{baseUrl}}/api/stocktakes/{{stocktakeId}}/apply
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: stocktake-apply-1
+Content-Type: application/json
+
+{ "reason": "Physical count verified by the Incharge" }
+
+### Cancel a stocktake draft
+POST {{baseUrl}}/api/stocktakes/{{stocktakeId}}/cancel
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: stocktake-cancel-1
 
 ### Generate 50x25 mm thermal labels PDF
 POST {{baseUrl}}/api/labels

@@ -11,6 +11,7 @@ public enum ItemKind { Consumable, Returnable }
 public enum ItemTracking { Bulk, Serialised }
 public enum AssetUnitStatus { Available, Issued, UnderRepair, WrittenOff }
 public enum PurchaseOrderStatus { Draft, Requested, Approved, PartiallyReceived, Received, Cancelled }
+public enum StocktakeStatus { Draft, Applied, Cancelled }
 public enum IssueType { Hourly, Days }
 public enum IssueStatus { Requested, Approved, Rejected, Cancelled, Issued, PartiallyReturned, Closed }
 public enum IdentificationMethod { IdCardScan, RollNoTyped }
