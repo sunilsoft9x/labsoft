@@ -855,6 +855,8 @@ Note: `ExecuteSql` in `Enqueue` runs immediately on the open transaction, so it 
 
 ## 4.10 REST API
 
+Routes addressed only by a resource id (for example `/api/issue-lines/{id}`, `/api/issue-requests/{id}`) resolve the lab from the row under RLS, so a resource in a lab the caller cannot read returns **404**, the same as a missing id; this avoids confirming that the id exists. Lab-scoped routes (`/api/labs/{labId}/...`) return 403 for staff without access to that lab, except scan, ledger and assets, which return 404.
+
 | Method | Route | Permission (lab from resource) | Body / query | Response |
 | --- | --- | --- | --- | --- |
 | POST | /api/auth/google | Anonymous, rate-limited | { idToken } | 200 Me |

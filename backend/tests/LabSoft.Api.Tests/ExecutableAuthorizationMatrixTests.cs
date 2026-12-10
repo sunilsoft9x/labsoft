@@ -138,7 +138,11 @@ public sealed partial class AuthenticationTests
                 var allowed = Allowed(route.Access).Contains(principal);
                 var hidden = route.Pattern.Contains("/scan/", StringComparison.Ordinal) ||
                     route.Pattern.EndsWith("/ledger", StringComparison.Ordinal) ||
-                    route.Pattern.EndsWith("/assets", StringComparison.Ordinal);
+                    route.Pattern.EndsWith("/assets", StringComparison.Ordinal) ||
+                    // Routes addressed by a resource id (no labId): RLS hides other labs' rows, so 404 is the
+                    // correct denial and avoids revealing that the id exists (Guide 4.10).
+                    route.Pattern.StartsWith("/api/issue-requests/", StringComparison.Ordinal) ||
+                    route.Pattern.StartsWith("/api/issue-lines/", StringComparison.Ordinal);
                 var valid = allowed
                     ? response.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) &&
                         (!hidden || response.StatusCode != HttpStatusCode.NotFound) &&
