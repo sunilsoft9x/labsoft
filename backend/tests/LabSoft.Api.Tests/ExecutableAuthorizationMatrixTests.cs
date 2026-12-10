@@ -1,0 +1,235 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.RegularExpressions;
+using LabSoft.Domain;
+using LabSoft.Domain.Entities;
+using LabSoft.Infrastructure.Ledger;
+using LabSoft.WebApi.Authentication;
+using Microsoft.EntityFrameworkCore;
+using static LabSoft.Api.Tests.AuthorizationMatrixTests;
+
+namespace LabSoft.Api.Tests;
+
+public sealed partial class AuthenticationTests
+{
+    [Fact]
+    public async Task EveryRouteEnforcesTheAuthorizationMatrix()
+    {
+        var principals = Enum.GetValues<MatrixPrincipal>();
+        var failures = new List<string>();
+        foreach (var principal in principals)
+        {
+            var scenario = new AuthenticationTests();
+            await scenario.InitializeAsync();
+            try
+            {
+                var ids = await scenario.SeedMatrixAsync();
+                await scenario.RunMatrixAsync(principal, ids, failures);
+            }
+            finally
+            {
+                await scenario.DisposeAsync();
+            }
+        }
+
+        Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+    }
+
+    private async Task<MatrixIds> SeedMatrixAsync()
+    {
+        var ids = new MatrixIds(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(),
+            Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        await using var db = NewOwnerContext();
+        db.Labs.Add(new Lab
+        {
+            Id = foreignLabId, DepartmentId = otherDepartmentId, Code = "MATRIX-B",
+            ShortCode = "MB", Name = "Foreign matrix lab", Location = "Test"
+        });
+        db.StaffLabRoles.Add(new StaffLabRole { UserId = observerId, LabId = foreignLabId, Role = LabRole.LabIncharge });
+        db.Units.Add(new Unit { Code = "pcs", Label = "pieces", AllowsFraction = false });
+        db.Courses.Add(new Course
+        {
+            Id = ids.Course, DepartmentId = departmentId, CourseCode = "MATRIX",
+            CourseName = "Matrix course", Vertical = "Test"
+        });
+        db.LabCourseMappings.Add(new LabCourseMapping { LabId = labId, CourseId = ids.Course, IsPrimary = true });
+        db.StorageLocations.Add(new StorageLocation
+        {
+            Id = ids.Location, LabId = labId, Level = StorageLocationLevel.Almirah, Code = "MATRIX"
+        });
+        var item = new Item
+        {
+            Id = ids.Item, LabId = labId, Sku = "MATRIX-ITEM", Name = "Matrix item", Category = "Test",
+            Kind = ItemKind.Returnable, Tracking = ItemTracking.Serialised, UnitCode = "pcs", LocationId = ids.Location
+        };
+        var asset = new AssetUnit
+        {
+            Id = ids.Asset, LabId = labId, ItemId = ids.Item, AssetTag = "MATRIX-ASSET",
+            Status = AssetUnitStatus.Issued
+        };
+        db.Items.Add(item);
+        db.AssetUnits.Add(asset);
+        var now = DateTime.UtcNow;
+        db.Issues.Add(new Issue
+        {
+            Id = ids.OpenIssue, LabId = labId, DepartmentId = departmentId, StudentId = studentId,
+            IssueType = IssueType.Hourly, Status = IssueStatus.Issued, IssuedBy = staffId,
+            IdentificationMethod = IdentificationMethod.RollNoTyped, IssuedAt = now, DueAt = now.AddHours(1)
+        });
+        db.IssueLines.Add(new IssueLine
+        {
+            Id = ids.Line, IssueId = ids.OpenIssue, LabId = labId, ItemId = ids.Item,
+            AssetUnitId = ids.Asset, QuantityIssued = 1, LineStatus = IssueLineStatus.Open
+        });
+        var ledger = new LedgerWriter(db);
+        await ledger.ApplyAsync(item, null, StockAction.OpeningBalance, 1, 1, "Seed", ids.Item,
+            departmentId, actorId: staffId);
+        await ledger.ApplyAsync(item, asset, StockAction.Issue, 0, -1, "Issue", ids.OpenIssue,
+            departmentId, actorId: staffId);
+        await db.SaveChangesAsync();
+        return ids;
+    }
+
+    private async Task RunMatrixAsync(MatrixPrincipal principal, MatrixIds ids, List<string> failures)
+    {
+        using var client = CreateClient();
+        var (email, subject) = Identity(principal);
+        if (principal != MatrixPrincipal.Anonymous)
+        {
+            using var login = await Login(client, IssueToken(email, subject));
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        }
+
+        var routes = Matrix.OrderBy(route => route.Pattern switch
+        {
+            "/api/departments/{departmentId:guid}/courses/{courseId:guid}/deactivate" => 1,
+            "/api/auth/google" => 2,
+            "/api/auth/logout" => 3,
+            _ => 0
+        });
+        foreach (var route in routes)
+        {
+            var path = MatrixPath(route.Pattern, ids);
+            var method = new HttpMethod(route.Method);
+            var body = MatrixBody(route, ids, email, subject);
+            HttpResponseMessage response;
+            if (route.Pattern == "/api/auth/google" && principal == MatrixPrincipal.Anonymous)
+            {
+                using var publicClient = CreateClient();
+                response = await publicClient.PostAsJsonAsync(path, body);
+            }
+            else if (method == HttpMethod.Get)
+            {
+                response = await client.GetAsync(path);
+            }
+            else if (principal == MatrixPrincipal.Anonymous || route.Pattern == "/api/auth/google")
+            {
+                using var request = new HttpRequestMessage(method, path);
+                if (body is not null) request.Content = JsonContent.Create(body);
+                response = await client.SendAsync(request);
+            }
+            else
+            {
+                response = await Mutate(client, method, path, body);
+            }
+
+            using (response)
+            {
+                var allowed = Allowed(route.Access).Contains(principal);
+                var hidden = route.Pattern.Contains("/scan/", StringComparison.Ordinal) ||
+                    route.Pattern.EndsWith("/ledger", StringComparison.Ordinal) ||
+                    route.Pattern.EndsWith("/assets", StringComparison.Ordinal);
+                var valid = allowed
+                    ? response.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) &&
+                        (!hidden || response.StatusCode != HttpStatusCode.NotFound) &&
+                        (int)response.StatusCode < 500
+                    : principal == MatrixPrincipal.Anonymous
+                        ? response.StatusCode == HttpStatusCode.Unauthorized
+                        : response.StatusCode == HttpStatusCode.Forbidden ||
+                          (hidden && principal != MatrixPrincipal.Student && response.StatusCode == HttpStatusCode.NotFound);
+                if (!valid)
+                    failures.Add($"{principal} {route.Method} {path}: expected {(allowed ? "allowed" : "denied")}, got {(int)response.StatusCode} {response.StatusCode}");
+            }
+        }
+    }
+
+    private string MatrixPath(string pattern, MatrixIds ids)
+    {
+        var path = Regex.Replace(pattern, @"\{([^}:]+)(?::[^}]+)?\}", match =>
+            match.Groups[1].Value switch
+            {
+                "documentName" => "v1",
+                "labId" => labId.ToString(),
+                "departmentId" => departmentId.ToString(),
+                "itemId" => ids.Item.ToString(),
+                "courseId" => ids.Course.ToString(),
+                "issueId" => issueId.ToString(),
+                "userId" => pattern.Contains("/absence", StringComparison.Ordinal) ? staffId.ToString() : headId.ToString(),
+                "id" => pattern.Contains("/issue-lines/", StringComparison.Ordinal) ? ids.Line.ToString() : departmentId.ToString(),
+                "code" => "LS1:I:MATRIX-ITEM",
+                _ => throw new InvalidOperationException($"Unknown route parameter: {match.Value}")
+            });
+        return path == "/api/students/lookup" ? $"{path}?roll=2110999999" : path;
+    }
+
+    private object? MatrixBody(RouteCase route, MatrixIds ids, string email, string subject) => route.Pattern switch
+    {
+        "/api/auth/google" => new { idToken = IssueToken(email, subject) },
+        "/api/labs/{labId:guid}/staff/{userId:guid}/absence" => new { until = (DateTimeOffset?)null },
+        "/api/departments" or "/api/departments/{id:guid}" =>
+            new { code = route.Method == "POST" ? "NEW-MATRIX" : "TEST", name = "Test" },
+        "/api/departments/{departmentId:guid}/labs" or "/api/departments/{departmentId:guid}/labs/{labId:guid}" =>
+            new { code = route.Method == "POST" ? "NEW-MATRIX-LAB" : "TEST-LAB", shortCode = route.Method == "POST" ? "NM" : "T", name = "Test lab", location = "Test" },
+        "/api/departments/{departmentId:guid}/courses" or "/api/departments/{departmentId:guid}/courses/{courseId:guid}" =>
+            new { courseCode = route.Method == "POST" ? "NEW-MATRIX" : "MATRIX", courseName = "Matrix course", vertical = "Test" },
+        "/api/labs/{labId:guid}/courses/{courseId:guid}" when route.Method == "PUT" => new { isPrimary = true },
+        "/api/labs/{labId:guid}/settings" => new { hourlyDefaultMin = 120, hourlyMaxExtensionMin = 60, daysDefault = 7, daysMax = 60, openTime = "09:00:00", closeTime = "17:00:00", workingDays = new[] { 1, 2, 3, 4, 5 } },
+        "/api/students/me" when route.Method == "PATCH" => new { phone = "1234567890" },
+        "/api/labs/{labId:guid}/items" or "/api/labs/{labId:guid}/items/{itemId:guid}" when route.Method != "GET" =>
+            new { sku = route.Method == "POST" ? "NEW-MATRIX-ITEM" : "MATRIX-ITEM", name = "Matrix item", category = "Test", kind = "Returnable", tracking = "Serialised", unitCode = "pcs", locationId = ids.Location, minThreshold = 0 },
+        "/api/labs/{labId:guid}/locations" when route.Method == "POST" => new { level = "Almirah", code = "NEW-MATRIX" },
+        "/api/labs/{labId:guid}/issues" => new { studentId, courseId = ids.Course, identificationMethod = "RollNoTyped", lines = new[] { new { itemId = ids.Item, qty = 1, assetUnitId = ids.Asset } } },
+        "/api/issue-lines/{id:guid}/return" => new { qtyReturned = 1 },
+        _ => null
+    };
+
+    private static HashSet<MatrixPrincipal> Allowed(Access access) => access switch
+    {
+        Access.Public => [.. Enum.GetValues<MatrixPrincipal>()],
+        Access.AnyIdentity => [.. Enum.GetValues<MatrixPrincipal>().Where(p => p != MatrixPrincipal.Anonymous)],
+        Access.Staff => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.DepartmentHeadOther,
+            MatrixPrincipal.Incharge, MatrixPrincipal.Instructor, MatrixPrincipal.Attendant, MatrixPrincipal.ForeignLabStaff],
+        Access.Student => [MatrixPrincipal.Student],
+        Access.SuperAdmin => [MatrixPrincipal.SuperAdmin],
+        Access.DepartmentManager or Access.DepartmentLabManager or Access.LabsManager =>
+            [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn],
+        Access.DepartmentLabReader or Access.LabReader =>
+            [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.Incharge, MatrixPrincipal.Instructor, MatrixPrincipal.Attendant],
+        Access.SettingsEditor or Access.AbsenceManager =>
+            [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.Incharge],
+        Access.ItemsEditor or Access.DaysApprover => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge],
+        Access.HourlyIssuer or Access.ReturnProcessor =>
+            [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge, MatrixPrincipal.Instructor, MatrixPrincipal.Attendant],
+        _ => throw new ArgumentOutOfRangeException(nameof(access), access, "No principal mapping.")
+    };
+
+    private static (string Email, string Subject) Identity(MatrixPrincipal principal) => principal switch
+    {
+        MatrixPrincipal.SuperAdmin => ("admin@chitkara.edu.in", "matrix-admin"),
+        MatrixPrincipal.DepartmentHeadOwn => ("head@chitkara.edu.in", "matrix-head"),
+        MatrixPrincipal.DepartmentHeadOther => ("other-head@chitkara.edu.in", "matrix-other-head"),
+        MatrixPrincipal.Incharge => ("staff@chitkara.edu.in", "matrix-incharge"),
+        MatrixPrincipal.Instructor => ("instructor@chitkara.edu.in", "matrix-instructor"),
+        MatrixPrincipal.Attendant => ("attendant@chitkara.edu.in", "matrix-attendant"),
+        MatrixPrincipal.ForeignLabStaff => ("observer@chitkara.edu.in", "matrix-foreign"),
+        MatrixPrincipal.Student or MatrixPrincipal.Anonymous => ("student@chitkara.edu.in", "matrix-student"),
+        _ => throw new ArgumentOutOfRangeException(nameof(principal))
+    };
+
+    private sealed record MatrixIds(Guid Item, Guid Asset, Guid Location, Guid Course, Guid OpenIssue, Guid Line);
+
+    private enum MatrixPrincipal
+    {
+        SuperAdmin, DepartmentHeadOwn, DepartmentHeadOther, Incharge, Instructor, Attendant, ForeignLabStaff, Student, Anonymous
+    }
+}

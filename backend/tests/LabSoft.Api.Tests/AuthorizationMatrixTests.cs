@@ -10,7 +10,7 @@ namespace LabSoft.Api.Tests;
 public sealed class AuthorizationMatrixTests(WebApplicationFactory<Program> factory)
     : IClassFixture<WebApplicationFactory<Program>>
 {
-    private static readonly RouteCase[] Matrix =
+    internal static readonly RouteCase[] Matrix =
     [
         new("GET", "/health/live", Access.Public),
         new("GET", "/openapi/{documentName}.json", Access.Public),
@@ -26,7 +26,7 @@ public sealed class AuthorizationMatrixTests(WebApplicationFactory<Program> fact
         new("PUT", "/api/departments/{id:guid}", Access.SuperAdmin),
         new("POST", "/api/departments/{id:guid}/archive", Access.SuperAdmin),
         new("PUT", "/api/departments/{id:guid}/heads/{userId:guid}", Access.SuperAdmin),
-        new("GET", "/api/departments/{departmentId:guid}/labs", Access.DepartmentLabReader),
+        new("GET", "/api/departments/{departmentId:guid}/labs", Access.Staff),
         new("GET", "/api/departments/{departmentId:guid}/labs/{labId:guid}", Access.DepartmentLabReader),
         new("POST", "/api/departments/{departmentId:guid}/labs", Access.LabsManager),
         new("PUT", "/api/departments/{departmentId:guid}/labs/{labId:guid}", Access.LabsManager),
@@ -76,8 +76,6 @@ public sealed class AuthorizationMatrixTests(WebApplicationFactory<Program> fact
                     ? []
                     : methods.Select(method => new RouteKey(method, endpoint.RoutePattern.RawText!));
             })
-            .Where(route => route.Pattern.StartsWith("/api/", StringComparison.Ordinal) ||
-                route.Pattern is "/health/live" or "/openapi/{documentName}.json")
             .ToHashSet();
         var expected = Matrix.Select(route => new RouteKey(route.Method, route.Pattern)).ToHashSet();
 
@@ -126,9 +124,9 @@ public sealed class AuthorizationMatrixTests(WebApplicationFactory<Program> fact
     }
 
     private readonly record struct RouteKey(string Method, string Pattern);
-    private sealed record RouteCase(string Method, string Pattern, Access Access);
+    internal sealed record RouteCase(string Method, string Pattern, Access Access);
 
-    private enum Access
+    internal enum Access
     {
         Unspecified,
         Public,

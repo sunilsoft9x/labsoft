@@ -234,6 +234,11 @@ public static class InventoryEndpoints
         AppDbContext db,
         CancellationToken cancellationToken)
     {
+        if (!await IsStaffAsync(currentUser, db, cancellationToken))
+        {
+            return TypedResults.Forbid();
+        }
+
         if (!await CanReadLabAsync(labId, currentUser, permissions, db, cancellationToken))
         {
             return TypedResults.NotFound();
@@ -411,6 +416,11 @@ public static class InventoryEndpoints
         AppDbContext db,
         CancellationToken cancellationToken)
     {
+        if (!await CanReadLabAsync(labId, currentUser, permissions, db, cancellationToken))
+        {
+            return TypedResults.Forbid();
+        }
+
         var item = await db.Items.AsNoTracking()
             .SingleOrDefaultAsync(record =>
                 record.Id == itemId && record.LabId == labId && record.IsActive,
@@ -511,6 +521,11 @@ public static class InventoryEndpoints
         AppDbContext db,
         CancellationToken cancellationToken)
     {
+        if (!await CanReadLabAsync(labId, currentUser, permissions, db, cancellationToken))
+        {
+            return TypedResults.Forbid();
+        }
+
         var item = await db.Items.SingleOrDefaultAsync(
             record => record.Id == itemId && record.LabId == labId,
             cancellationToken);

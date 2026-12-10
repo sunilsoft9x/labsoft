@@ -28,3 +28,4 @@
 | 2026-12-10 | T-16 | Copilot | Added transactional at-least-once outbox, SMTP receipts and Hangfire scheduling; verified PostgreSQL 18, Mailpit, retries and the full fast suite |
 | 2026-12-10 | T-17 | Copilot | Added a route-registration authorization matrix guard and PostgreSQL 18 API coverage for staff, department, foreign-lab, student and anonymous principals |
 | 2026-12-10 | T-19 | Antigravity | Added /desk counter checkout screen (single scan bar, student hold/open-issue panel, optional mapped course picker, basket with unit fraction validation and Idempotency-Key reuse, F2/F9/Esc shortcuts, 409 error alerts), enforced lab course mapping in StockService.IssueAsync, and verified Vitest, PostgreSQL 18 integration, and Playwright E2E tests |
+| 2026-12-10 | T-17 | Copilot | Reopened T-17 after review: executable endpoint-by-principal matrix exposes foreign-lab 404/403 mismatches; see HANDOFF |

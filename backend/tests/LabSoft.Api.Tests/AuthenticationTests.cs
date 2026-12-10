@@ -26,7 +26,7 @@ using Testcontainers.PostgreSql;
 
 namespace LabSoft.Api.Tests;
 
-public sealed class AuthenticationTests : IAsyncLifetime
+public sealed partial class AuthenticationTests : IAsyncLifetime
 {
     private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:18.7-bookworm")
         .WithDatabase("labsoft").WithUsername("labsoft_owner").WithPassword("labsoft_test_password").Build();
