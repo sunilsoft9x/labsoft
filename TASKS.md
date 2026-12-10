@@ -102,7 +102,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
 
 ## Phase 2: Governance
 
-- [ ] **T-22 Days loans: request, approve, handover, extend** · Tool: Copilot · Depends: T-14 · Risk: High
+- [x] **T-22 Days loans: request, approve, handover, extend** · Tool: Copilot · Depends: T-14 · Risk: High
   Guide 4.5. Department Head fallback approval recorded as fallback.
   Done when: no stock moves before handover; requester cannot approve own request; extension limited by lab settings.
 

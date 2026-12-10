@@ -35,6 +35,9 @@ public sealed class MigrationSecurityTests
         var labBId = Guid.CreateVersion7();
         var itemAId = Guid.CreateVersion7();
         var itemBId = Guid.CreateVersion7();
+        var studentId = Guid.CreateVersion7();
+        var issueAId = Guid.CreateVersion7();
+        var issueBId = Guid.CreateVersion7();
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
@@ -66,6 +69,19 @@ public sealed class MigrationSecurityTests
             ("lab_b", labBId));
 
         await ExecuteAsync(connection, "SELECT set_config('app.bypass_rls', 'on', false)");
+        await ExecuteAsync(connection,
+            """
+            INSERT INTO students (id, roll_no, email, full_name, program, batch)
+            VALUES (@student_id, '2110999999', 'student@chitkara.edu.in', 'Student', 'Test', '2026');
+            INSERT INTO issues (id, lab_id, department_id, student_id, issue_type, status)
+            VALUES (@issue_a, @lab_a, @department_id, @student_id, 'Days', 'Requested'),
+                   (@issue_b, @lab_b, @department_id, @student_id, 'Days', 'Requested');
+            INSERT INTO issue_request_lines (issue_id, lab_id, item_id, qty_requested)
+            VALUES (@issue_a, @lab_a, @item_a, 1), (@issue_b, @lab_b, @item_b, 1);
+            """,
+            ("student_id", studentId), ("issue_a", issueAId), ("issue_b", issueBId),
+            ("lab_a", labAId), ("lab_b", labBId), ("department_id", departmentId),
+            ("item_a", itemAId), ("item_b", itemBId));
         var ledgerSequence = await ExecuteScalarAsync<long>(
             connection,
             """
@@ -150,6 +166,11 @@ public sealed class MigrationSecurityTests
             "SELECT count(*) FROM items WHERE lab_id = @lab_id",
             ("lab_id", labBId));
         Assert.Equal(0, visibleForeignItems);
+        Assert.Equal(1, await ExecuteScalarAsync<long>(connection, "SELECT count(*) FROM issue_request_lines WHERE lab_id = @lab_id", ("lab_id", labAId)));
+        Assert.Equal(0, await ExecuteScalarAsync<long>(connection, "SELECT count(*) FROM issue_request_lines WHERE lab_id = @lab_id", ("lab_id", labBId)));
+        await AssertPostgresFailureAsync(connection,
+            "INSERT INTO issue_request_lines (issue_id, lab_id, item_id, qty_requested) VALUES (@issue_id, @lab_id, @item_id, 1)",
+            "42501", ("issue_id", issueBId), ("lab_id", labBId), ("item_id", itemBId));
 
         await ExecuteAsync(
             connection,

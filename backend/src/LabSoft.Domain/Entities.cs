@@ -237,12 +237,23 @@ public sealed class Issue
     public DateTime? IssuedAt { get; set; }
     public DateTime? DueAt { get; set; }
     public DateTime? ClosedAt { get; set; }
+    public int? DurationDays { get; set; }
+    public Guid[] RequestEditorIds { get; set; } = [];
     public string? Purpose { get; set; }
     public string? ProjectGuideEmail { get; set; }
     public string? DecisionNotes { get; set; }
     public string? IdempotencyKey { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+}
+
+public sealed class IssueRequestLine
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public Guid IssueId { get; set; }
+    public Guid LabId { get; set; }
+    public Guid ItemId { get; set; }
+    public decimal QuantityRequested { get; set; }
 }
 
 public sealed class IssueLine

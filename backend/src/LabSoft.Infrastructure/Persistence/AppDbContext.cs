@@ -27,6 +27,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
     public DbSet<PurchaseOrderLine> PurchaseOrderLines => Set<PurchaseOrderLine>();
     public DbSet<Issue> Issues => Set<Issue>();
+    public DbSet<IssueRequestLine> IssueRequestLines => Set<IssueRequestLine>();
     public DbSet<IssueLine> IssueLines => Set<IssueLine>();
     public DbSet<Incident> Incidents => Set<Incident>();
     public DbSet<LabTransfer> LabTransfers => Set<LabTransfer>();
@@ -364,6 +365,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.Status).HasConversion<string>();
             e.Property(x => x.IdentificationMethod).HasConversion<string>();
             e.Property(x => x.IsFallback).HasDefaultValue(false);
+            e.Property(x => x.RequestEditorIds).HasDefaultValueSql("'{}'::uuid[]");
             e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
             e.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
             ConfigureNoAction<Issue, Lab, Guid>(e, x => x.LabId);
@@ -373,6 +375,19 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             ConfigureNoAction<Issue, StaffUser, Guid?>(e, x => x.RequestedBy);
             ConfigureNoAction<Issue, StaffUser, Guid?>(e, x => x.ApprovedBy);
             ConfigureNoAction<Issue, StaffUser, Guid?>(e, x => x.IssuedBy);
+        });
+
+        modelBuilder.Entity<IssueRequestLine>(e =>
+        {
+            e.ToTable("issue_request_lines", t =>
+                t.HasCheckConstraint("ck_issue_request_lines_qty", "qty_requested > 0"));
+            e.HasKey(x => x.Id);
+            ConfigureId(e, x => x.Id);
+            e.Property(x => x.QuantityRequested).HasColumnName("qty_requested").HasPrecision(12, 3);
+            e.HasIndex(x => new { x.IssueId, x.ItemId }).IsUnique().HasDatabaseName("uq_request_item");
+            ConfigureCascade<IssueRequestLine, Issue, Guid>(e, x => x.IssueId);
+            ConfigureNoAction<IssueRequestLine, Lab, Guid>(e, x => x.LabId);
+            ConfigureNoAction<IssueRequestLine, Item, Guid>(e, x => x.ItemId);
         });
 
         modelBuilder.Entity<IssueLine>(e =>

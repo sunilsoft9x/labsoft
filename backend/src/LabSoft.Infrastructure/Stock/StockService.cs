@@ -32,6 +32,35 @@ public sealed class StockService(
     public async Task<IssueResult> IssueAsync(
         Guid labId, CreateIssueCommand command, string? idempotencyKey = null,
         IPAddress? clientIp = null, CancellationToken cancellationToken = default)
+        => await IssueCoreAsync(labId, command, null, idempotencyKey, clientIp, cancellationToken);
+
+    public async Task<IssueResult> HandoverAsync(
+        Guid issueId, IReadOnlyList<CreateIssueLine> lines, IPAddress? clientIp = null,
+        CancellationToken cancellationToken = default)
+    {
+        var issue = await db.Issues
+            .FromSqlInterpolated($"SELECT * FROM issues WHERE id = {issueId} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw new IssueConflictException("issue_not_found", "Request not found.");
+        await guard.RequireAsync(issue.LabId, Perm.IssueHourly, cancellationToken);
+        if (issue.IssueType != IssueType.Days || issue.Status != IssueStatus.Approved)
+            throw new IssueConflictException("not_approved", "Request is not approved.");
+        if (lines is null || lines.Count == 0 || lines.Any(line => line is null))
+            throw new IssueConflictException("invalid_issue", "A basket is required.");
+        var approved = await db.IssueRequestLines.AsNoTracking().Where(line => line.IssueId == issue.Id)
+            .ToDictionaryAsync(line => line.ItemId, line => line.QuantityRequested, cancellationToken);
+        foreach (var group in lines.GroupBy(line => line.ItemId))
+            if (!approved.TryGetValue(group.Key, out var quantity) || group.Sum(line => line.Qty) > quantity)
+                throw new IssueConflictException("exceeds_approval", "Basket exceeds the approved quantities.");
+        var command = new CreateIssueCommand(issue.StudentId, issue.CourseId,
+            issue.IdentificationMethod ?? throw new IssueConflictException("invalid_issue", "Identification method is required."),
+            null, issue.Purpose, lines);
+        return await IssueCoreAsync(issue.LabId, command, issue, null, clientIp, cancellationToken);
+    }
+
+    private async Task<IssueResult> IssueCoreAsync(
+        Guid labId, CreateIssueCommand command, Issue? approvedIssue, string? idempotencyKey,
+        IPAddress? clientIp, CancellationToken cancellationToken)
     {
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("Issuing stock requires an active scoped transaction.");
@@ -106,18 +135,22 @@ public sealed class StockService(
             .OrderByDescending(s => s.LabId != null).FirstOrDefaultAsync(cancellationToken)
             ?? throw new InvalidOperationException("Lab settings and global defaults are missing.");
         var now = clock.GetUtcNow().UtcDateTime;
-        var due = DueCalculator.Compute(IssueType.Hourly, now, command.DurationMinutes, null, settings);
+        var due = DueCalculator.Compute(approvedIssue?.IssueType ?? IssueType.Hourly, now,
+            command.DurationMinutes, approvedIssue?.DurationDays, settings);
         if (due.Kind == DueResultKind.LabClosed)
             throw new IssueConflictException("lab_closed", "The lab is closed.");
-        var issue = new Issue
+        var issue = approvedIssue ?? new Issue
         {
             LabId = lab.Id, DepartmentId = lab.DepartmentId, StudentId = student.Id,
-            CourseId = command.CourseId, IssueType = IssueType.Hourly, Status = IssueStatus.Issued,
-            IssuedBy = currentUser.UserId, IssuedAt = now, DueAt = due.DueAt,
+            CourseId = command.CourseId, IssueType = IssueType.Hourly,
             IdentificationMethod = command.IdentificationMethod, Purpose = command.Purpose,
             IdempotencyKey = idempotencyKey
         };
-        db.Issues.Add(issue);
+        issue.Status = IssueStatus.Issued;
+        issue.IssuedBy = currentUser.UserId;
+        issue.IssuedAt = now;
+        issue.DueAt = due.DueAt;
+        if (approvedIssue is null) db.Issues.Add(issue);
         foreach (var requestLine in command.Lines)
         {
             var item = items[requestLine.ItemId];
@@ -130,7 +163,7 @@ public sealed class StockService(
             };
             db.IssueLines.Add(line);
             await ledger.ApplyAsync(item, asset, StockAction.Issue, 0, -requestLine.Qty,
-                "issue_line", line.Id, lab.DepartmentId, currentUser.UserId, clientIp,
+                "issue_line", line.Id, issue.DepartmentId, currentUser.UserId, clientIp,
                 cancellationToken: cancellationToken);
             if (item.AvailableQty < item.MinThreshold)
                 item.BelowThresholdSince ??= now;
