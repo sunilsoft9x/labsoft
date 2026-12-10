@@ -211,14 +211,14 @@ public sealed class StocktakeFixture : IAsyncLifetime
             db.AssetUnits.AddRange(
                 availableIds.Select((id, index) => new AssetUnit
                 {
-                    Id = id, LabId = labId, ItemId = itemId, AssetTag = $"AVAILABLE-{index}"
+                    Id = id, LabId = labId, ItemId = itemId, AssetTag = $"AVAILABLE-{index}-{itemId:N}"
                 }).Append(new AssetUnit
                 {
-                    Id = issuedId, LabId = labId, ItemId = itemId, AssetTag = "ISSUED",
+                    Id = issuedId, LabId = labId, ItemId = itemId, AssetTag = $"ISSUED-{itemId:N}",
                     Status = AssetUnitStatus.Issued
                 }).Append(new AssetUnit
                 {
-                    Id = writtenOffId, LabId = labId, ItemId = itemId, AssetTag = "WRITTEN-OFF",
+                    Id = writtenOffId, LabId = labId, ItemId = itemId, AssetTag = $"WRITTEN-OFF-{itemId:N}",
                     Status = AssetUnitStatus.WrittenOff
                 }));
             await writer.ApplyAsync(item, null, StockAction.OpeningBalance, 4, 3,
