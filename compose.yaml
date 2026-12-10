@@ -3,7 +3,7 @@
 #   cp .env.example .env           # then fill in the client ids and LAN address
 #   docker compose up -d --build --wait
 # Access is through the Cloudflare Tunnel only (no host port is published). Optional parts:
-#   docker compose --profile tunnel up -d                   # cloudflared (T-34), needs the tunnel token
+#   COMPOSE_PROFILES=tunnel (in .env.example) starts cloudflared (T-34); it needs the tunnel token
 #   docker compose -f compose.yaml -f compose.lan.yaml ...  # campus LAN listener, off by default (T-33)
 name: labsoft
 
@@ -73,6 +73,11 @@ services:
       Google__ClientIds__1: ${GOOGLE_ANDROID_CLIENT_ID:-}
       Google__ClientIds__2: ${GOOGLE_IOS_CLIENT_ID:-}
       Authentication__GoogleHostedDomain: ${GOOGLE_HOSTED_DOMAIN:-chitkara.edu.in}
+      # Cloudflare Access origin check (Spec 7.2): team domain and the LabSoft application's AUD tag.
+      CloudflareAccess__TeamDomain: ${CF_ACCESS_TEAM_DOMAIN:-}
+      CloudflareAccess__Audience: ${CF_ACCESS_AUD:-}
+      # Tunnel-only (default): refuse anything that did not come through nginx's tunnel listener.
+      CloudflareAccess__RequireTunnel: "true"
     secrets: [db_app_conn, jwt_signing_key, receipt_hmac_key, backup_host_token]
     volumes:
       - dpkeys:/var/lib/labsoft/keys
@@ -115,13 +120,31 @@ services:
     restart: unless-stopped
 
   cloudflared:
+    # The only way in (Spec 7.1). Remotely managed tunnel: its public hostname is set in the Cloudflare
+    # dashboard with service http://nginx:8081, never the API directly (docs/runbook.md).
+    # In the "tunnel" profile, which .env.example turns on with COMPOSE_PROFILES=tunnel.
     profiles: [tunnel]
     image: cloudflare/cloudflared:2026.12.0
-    command: tunnel --no-autoupdate run
+    command: ["tunnel", "--no-autoupdate", "run"]
     environment:
       TUNNEL_TOKEN_FILE: /run/secrets/cf_tunnel_token
+      TUNNEL_METRICS: 127.0.0.1:20241
     secrets: [cf_tunnel_token]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      nginx: { condition: service_healthy }
     networks: [internal]
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:20241", "ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    deploy:
+      resources:
+        limits: { memory: 256m }
     restart: unless-stopped
 
   backup:

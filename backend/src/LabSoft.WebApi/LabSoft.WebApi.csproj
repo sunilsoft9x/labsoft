@@ -8,6 +8,11 @@
     <PackageReference Include="Newtonsoft.Json" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Shared with the Cloudflare dashboard setup (ops/cloudflare/print-access-setup.sh). -->
+    <EmbeddedResource Include="..\..\..\ops\cloudflare\access-bypass.json"
+                      LogicalName="LabSoft.WebApi.Cloudflare.access-bypass.json" />
+  </ItemGroup>
+  <ItemGroup>
     <Content Include="..\..\..\ops\seed\labs.sample.csv" Link="seed\labs.sample.csv"
              CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

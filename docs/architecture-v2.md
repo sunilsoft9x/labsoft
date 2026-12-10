@@ -462,6 +462,7 @@ Cloudflare is used on the **free plan**, and Cloudflare Access is **required** f
 - `/hangfire` is never served through the tunnel. Admin pages are behind both Access and the application's SuperAdmin check.
 - **Free-plan security settings:** Always Use HTTPS, minimum TLS 1.2, the free managed WAF ruleset, Bot Fight Mode, and the single free rate-limiting rule applied to `/api/auth/*`. The application's own rate limiter covers the other endpoints.
 - **Mobile app:** the staff app connects to the LAN address on campus Wi-Fi, which is where counter and shelf work happens. Remote use of the mobile app is out of scope for v2; staff away from campus use the web app through Access.
+- **Decision (2026-12-10, tunnel-only access):** the staff app uses `https://<host>/m/api/*`, a path with its own Access **Bypass** policy. Nginx's tunnel listener maps it to `/api/*` and marks it `X-LabSoft-Client: mobile` (dropping cookies); the API then accepts only LabSoft mobile Bearer tokens there (Section 2.2), plus the mobile sign-in and refresh endpoints. App users therefore need no Access seat and see no second login. The bypass list is `ops/cloudflare/access-bypass.json` (adds `/login`, `/index.html`, `/api/me`, `/api/auth/logout` and `/health/live` to the student paths above); the API is built from the same file. In tunnel-only mode the API also refuses any request that did not come through Nginx's tunnel listener, except container health probes.
 
 ## 7.3 Certificates
 

@@ -18,6 +18,7 @@ using LabSoft.WebApi.Reports;
 using LabSoft.WebApi.Backups;
 using LabSoft.WebApi;
 using LabSoft.WebApi.Hosting;
+using LabSoft.WebApi.Cloudflare;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
@@ -91,6 +92,7 @@ static string RequireConnectionString(IServiceProvider services) =>
             dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
         }
         builder.Services.AddNginxForwardedHeaders();
+        builder.Services.AddCloudflareAccess();
         builder.Services.AddHealthChecks()
             .AddCheck<DatabaseReadinessCheck>("database", tags: ["ready"])
             .AddCheck<OutboxLagCheck>("outbox", tags: ["ready"]);
@@ -349,6 +351,8 @@ if (!migrate && !seed)
     app.UseRouting();
     app.UseRateLimiter();
     app.UseAuthentication();
+    // Tunnel requests need a valid Cloudflare Access token on non-bypassed paths (Spec 7.2).
+    app.UseMiddleware<CloudflareAccessMiddleware>();
     app.UseAuthorization();
     app.UseMiddleware<CsrfMiddleware>();
     app.UseWhen(
