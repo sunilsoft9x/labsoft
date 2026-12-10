@@ -27,11 +27,20 @@ Every external package and tool used by LabSoft must use an approved open-source
 | `MimeKit` | `4.18.2` | MIT | MIME message construction for MailKit |
 | `Newtonsoft.Json` | `13.0.4` | MIT | JSON serialization used by Hangfire; pinned to avoid vulnerable older versions |
 | `Npgsql.EntityFrameworkCore.PostgreSQL` | `10.0.4` | PostgreSQL | Entity Framework Core provider for PostgreSQL |
+| `PDFsharp` | `6.2.4` | MIT | Vector PDF generation for labels and reports. PDFsharp must stay on 6.2.x: 6.5.0 and later are AGPL-3.0. Never upgrade without checking the licence. |
+| `PdfPig` | `0.1.16` | Apache-2.0 | PDF parsing and verification in tests |
 | `System.Security.Cryptography.Pkcs` | `10.0.13` | MIT | PKCS support used by MimeKit |
 | `Testcontainers.PostgreSql` | `4.17.0` | MIT | PostgreSQL 18 containers for integration tests |
 | `xunit` | `2.9.3` | Apache-2.0 | Unit, integration, and API test framework |
 | `xunit.runner.visualstudio` | `3.1.4` | Apache-2.0 | xUnit VSTest adapter for `dotnet test` |
+| `ZXing.Net` | `0.16.11` | Apache-2.0 | QR and Code-128 encoding/decoding via `BitMatrix` |
 | `coverlet.collector` | `6.0.4` | MIT | Code coverage collector |
+
+## Embedded Fonts (`backend/src/LabSoft.Infrastructure/Labels/Fonts/`)
+
+| Asset | Version / Source | Licence | Purpose |
+| --- | --- | --- | --- |
+| `Roboto-Regular.ttf`, `Roboto-Bold.ttf` | `googlefonts/roboto` (`src/hinted`) | Apache-2.0 | Embedded open font for PDFsharp label rendering (no system fonts in containers) |
 
 ## Frontend (Node / npm, locked in `frontend/package-lock.json`)
 

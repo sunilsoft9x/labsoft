@@ -143,7 +143,8 @@ public sealed partial class AuthenticationTests
                     // correct denial and avoids revealing that the id exists (Guide 4.10).
                     route.Pattern.StartsWith("/api/issue-requests/", StringComparison.Ordinal) ||
                     route.Pattern.StartsWith("/api/issues/", StringComparison.Ordinal) ||
-                    route.Pattern.StartsWith("/api/issue-lines/", StringComparison.Ordinal);
+                    route.Pattern.StartsWith("/api/issue-lines/", StringComparison.Ordinal) ||
+                    route.Pattern.Equals("/api/labels", StringComparison.Ordinal);
                 var valid = allowed
                     ? response.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) &&
                         (!hidden || response.StatusCode != HttpStatusCode.NotFound) &&
@@ -193,6 +194,7 @@ public sealed partial class AuthenticationTests
         "/api/labs/{labId:guid}/items" or "/api/labs/{labId:guid}/items/{itemId:guid}" when route.Method != "GET" =>
             new { sku = route.Method == "POST" ? "NEW-MATRIX-ITEM" : "MATRIX-ITEM", name = "Matrix item", category = "Test", kind = "Returnable", tracking = "Serialised", unitCode = "pcs", locationId = ids.Location, minThreshold = 0 },
         "/api/labs/{labId:guid}/locations" when route.Method == "POST" => new { level = "Almirah", code = "NEW-MATRIX" },
+        "/api/labels" => new { itemIds = new[] { ids.Item }, format = "50x25" },
         "/api/labs/{labId:guid}/issues" => new { studentId, courseId = ids.Course, identificationMethod = "RollNoTyped", lines = new[] { new { itemId = ids.Item, qty = 1, assetUnitId = ids.Asset } } },
         "/api/labs/{labId:guid}/issue-requests" => new { studentId, identificationMethod = "RollNoTyped", durationDays = 1, lines = new[] { new { itemId = ids.Item, qty = 1 } } },
         "/api/issue-requests/{issueId:guid}" => new { durationDays = 1, lines = new[] { new { itemId = ids.Item, qty = 1 } } },

@@ -7,7 +7,12 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="PDFsharp" />
+    <PackageReference Include="ZXing.Net" />
     <ProjectReference Include="..\LabSoft.Application\LabSoft.Application.csproj" />
     <ProjectReference Include="..\LabSoft.Domain\LabSoft.Domain.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Labels\Fonts\*.ttf" />
   </ItemGroup>
 </Project>

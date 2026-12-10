@@ -821,7 +821,7 @@ public static class StockMath
 
 ## 4.8 Labels and PDFs (open source)
 
-PDFs are produced with PDFsharp/MigraDoc 6 (MIT). Barcodes are encoded with ZXing.Net (Apache-2.0) into a `BitMatrix`, and each dark module is drawn as a filled rectangle with `XGraphics.DrawRectangle`, so labels are vector graphics that print sharply on thermal printers and need no imaging library. Layouts: 50 x 25 mm single label (QR left, Code-128 and text right) and A4 multi-up (65 per sheet). Fonts: embed an open font such as Noto Sans through a PDFsharp font resolver, since Docker images have no system fonts.
+PDFs are produced with PDFsharp/MigraDoc 6 (MIT). PDFsharp must stay on 6.2.x: 6.5.0 and later are AGPL-3.0. Never upgrade without checking the licence. Barcodes are encoded with ZXing.Net (Apache-2.0) into a `BitMatrix`, and each dark module is drawn as a filled rectangle with `XGraphics.DrawRectangle`, so labels are vector graphics that print sharply on thermal printers and need no imaging library. Layouts: 50 x 25 mm single label (QR left, Code-128 and text right) and A4 multi-up (65 per sheet). Fonts: embed an Apache-2.0 open font (Roboto Regular and Bold) through a PDFsharp font resolver, since Docker images have no system fonts.
 
 ## 4.9 Outbox and jobs
 
