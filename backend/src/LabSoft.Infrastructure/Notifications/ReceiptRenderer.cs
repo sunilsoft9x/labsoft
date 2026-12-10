@@ -71,6 +71,51 @@ public sealed class ReceiptRenderer(AppDbContext db, string from, byte[] hmacKey
             return mail;
         }
 
+        if (message.Template == "LowStockDigest")
+        {
+            var payload = message.Payload.RootElement;
+            var labName = payload.GetProperty("labName").GetString()
+                ?? throw new InvalidOperationException("Low-stock digest has no laboratory name.");
+            var date = payload.GetProperty("date").GetString()
+                ?? throw new InvalidOperationException("Low-stock digest has no date.");
+            var digestBody = new StringBuilder()
+                .AppendLine($"Low-stock digest for {labName} ({date})")
+                .AppendLine();
+            foreach (var item in payload.GetProperty("items").EnumerateArray())
+            {
+                digestBody.AppendLine(
+                    $"- {item.GetProperty("name").GetString()} ({item.GetProperty("sku").GetString()}): " +
+                    $"{item.GetProperty("availableQty").GetDecimal().ToString("0.###", CultureInfo.InvariantCulture)} " +
+                    $"{item.GetProperty("unitCode").GetString()} available; threshold " +
+                    $"{item.GetProperty("minThreshold").GetDecimal().ToString("0.###", CultureInfo.InvariantCulture)}; " +
+                    $"30-day burn rate {item.GetProperty("burnRatePerDay").GetDecimal().ToString("0.###", CultureInfo.InvariantCulture)} " +
+                    $"{item.GetProperty("unitCode").GetString()}/day.");
+                digestBody.AppendLine($"  Raise a purchase order: {item.GetProperty("purchaseOrderUrl").GetString()}");
+            }
+
+            mail.Subject = $"LabSoft low-stock digest for {labName}";
+            mail.Body = new TextPart("plain") { Text = digestBody.ToString() };
+            return mail;
+        }
+
+        if (message.Template == "IntegrityAlert")
+        {
+            var payload = message.Payload.RootElement;
+            var checkedAt = payload.GetProperty("checkedAt").GetDateTime();
+            var findings = payload.GetProperty("findings").EnumerateArray()
+                .Select(finding => finding.GetString()
+                    ?? throw new InvalidOperationException("Integrity alert contains an empty finding."))
+                .ToArray();
+            var alertBody = new StringBuilder()
+                .AppendLine($"Nightly stock integrity check found {payload.GetProperty("findingCount").GetInt32()} violation(s).")
+                .AppendLine($"Checked: {FormatIst(checkedAt)}");
+            foreach (var finding in findings) alertBody.AppendLine($"- {finding}");
+
+            mail.Subject = "LabSoft stock integrity check failed";
+            mail.Body = new TextPart("plain") { Text = alertBody.ToString() };
+            return mail;
+        }
+
         if (message.Template is "HourlyPreDue" or "HourlyOverdue" or "DaysAdvance" or "DaysOverdue")
         {
             var reminderIssueId = message.Payload.RootElement.GetProperty("issueId").GetGuid();

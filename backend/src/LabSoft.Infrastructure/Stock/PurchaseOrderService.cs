@@ -223,8 +223,6 @@ public sealed class PurchaseOrderService(
             await ledger.ApplyAsync(item, null, StockAction.GoodsReceipt, quantity, quantity,
                 "purchase_order", purchaseOrder.Id, lab.DepartmentId, currentUser.UserId, clientIp,
                 receiptNotes, cancellationToken);
-            if (item.AvailableQty >= item.MinThreshold)
-                item.BelowThresholdSince = null;
         }
 
         var acquiredOn = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
