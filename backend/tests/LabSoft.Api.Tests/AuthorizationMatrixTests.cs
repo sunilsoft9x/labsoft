@@ -62,6 +62,7 @@ public sealed class AuthorizationMatrixTests(WebApplicationFactory<Program> fact
         new("GET", "/api/labs/{labId:guid}/items/{itemId:guid}/assets", Access.LabReader),
         new("GET", "/api/labs/{labId:guid}/locations", Access.LabReader),
         new("POST", "/api/labs/{labId:guid}/locations", Access.ItemsEditor),
+        new("POST", "/api/labels", Access.ItemsEditor),
         new("GET", "/api/labs/{labId:guid}/issues", Access.LabReader),
         new("POST", "/api/labs/{labId:guid}/issues", Access.HourlyIssuer),
         new("POST", "/api/issue-lines/{id:guid}/return", Access.ReturnProcessor)

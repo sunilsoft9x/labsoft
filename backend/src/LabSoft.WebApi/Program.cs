@@ -1,5 +1,6 @@
 using LabSoft.Application.Authorization;
 using LabSoft.Infrastructure.Authorization;
+using LabSoft.Infrastructure.Labels;
 using LabSoft.Infrastructure.Persistence;
 using LabSoft.Infrastructure.Registry;
 using LabSoft.Infrastructure.Seeding;
@@ -76,6 +77,7 @@ static string RequireConnectionString(IServiceProvider services) =>
         builder.Services.AddScoped<TxRunner>();
         builder.Services.AddScoped<LedgerWriter>();
         builder.Services.AddScoped<StockService>();
+        builder.Services.AddSingleton<LabelPdfRenderer>();
         builder.Services.AddScoped<OutboxDispatcher>();
         builder.Services.AddScoped<IMailSender>(sp =>
         {
@@ -279,6 +281,7 @@ if (!migrate && !seed)
     app.MapOrganizationEndpoints();
     app.MapStudentEndpoints();
     app.MapInventoryEndpoints();
+    app.MapLabelEndpoints();
     app.MapIssueEndpoints();
 }
 
