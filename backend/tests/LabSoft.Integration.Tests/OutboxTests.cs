@@ -282,7 +282,11 @@ public sealed class OutboxFixture : IAsyncLifetime
     public StockIssueFixture Stock { get; } = new();
     public IContainer Mailpit { get; } = new ContainerBuilder("axllent/mailpit:v1.34.1")
         .WithPortBinding(1025, true).WithPortBinding(8025, true)
-        .WithWaitStrategy(Wait.ForUnixContainer().UntilExternalTcpPortIsAvailable(1025)).Build();
+        .WithWaitStrategy(Wait.ForUnixContainer()
+            .UntilExternalTcpPortIsAvailable(1025)
+            // The tests also call Mailpit's HTTP API (port 8025), which can start after SMTP.
+            .UntilHttpRequestIsSucceeded(request => request.ForPort(8025).ForPath("/api/v1/info")))
+        .Build();
     public MutableClock Clock { get; } = new();
 
     public async Task InitializeAsync()
