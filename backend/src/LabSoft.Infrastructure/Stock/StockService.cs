@@ -361,10 +361,22 @@ public sealed class StockService(
         var inchargeEmails = await (
             from role in db.StaffLabRoles.AsNoTracking()
             join user in db.StaffUsers.AsNoTracking() on role.UserId equals user.Id
-            where role.LabId == line.LabId && role.Role == LabRole.LabIncharge && user.IsActive
+            where role.LabId == line.LabId &&
+                  role.Role == LabRole.LabIncharge &&
+                  user.IsActive &&
+                  (role.AbsentUntil == null || role.AbsentUntil <= now)
             select user.Email).Distinct().ToListAsync(cancellationToken);
+        var recipients = inchargeEmails.Count > 0
+            ? inchargeEmails
+            : await (
+                from role in db.StaffDepartmentRoles.AsNoTracking()
+                join user in db.StaffUsers.AsNoTracking() on role.UserId equals user.Id
+                where role.DepartmentId == issue.DepartmentId &&
+                      role.Role == DepartmentRole.DepartmentHead &&
+                      user.IsActive
+                select user.Email).Distinct().ToListAsync(cancellationToken);
         var outbox = new Outbox(db);
-        foreach (var address in inchargeEmails)
+        foreach (var address in recipients)
         {
             var ccAddresses = cc.Where(ccAddress =>
                 !string.Equals(ccAddress, address, StringComparison.OrdinalIgnoreCase)).ToArray();

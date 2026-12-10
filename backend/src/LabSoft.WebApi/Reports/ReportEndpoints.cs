@@ -31,6 +31,15 @@ public sealed record ReportExportRequest(ReportFilters? Filters, string? Format)
 /// <summary>Status of a requested report export.</summary>
 public sealed record ReportExportResponse(Guid Id, string Status);
 
+/// <summary>Summary of an export job owned by the current user.</summary>
+public sealed record ReportExportSummaryResponse(
+    Guid Id,
+    string ReportType,
+    string Format,
+    string Status,
+    DateTime CreatedAt,
+    DateTime? CompletedAt);
+
 public static class ReportEndpoints
 {
     public static void MapReportEndpoints(this WebApplication app)
@@ -39,6 +48,8 @@ public static class ReportEndpoints
             .RequireAuthorization().WithName("PreviewReport").WithSummary("Preview a report");
         app.MapPost("/api/reports/{type}/exports", Export)
             .RequireAuthorization().WithName("CreateReportExport").WithSummary("Queue a report export");
+        app.MapGet("/api/exports", ListExports)
+            .RequireAuthorization().WithName("ListReportExports").WithSummary("List recent report exports");
         app.MapGet("/api/exports/{jobId:guid}", GetExport)
             .RequireAuthorization().WithName("GetReportExport").WithSummary("Get an export status or file");
     }
@@ -100,6 +111,25 @@ public static class ReportEndpoints
         {
             return TypedResults.Problem(statusCode: 400, title: exception.Code, detail: exception.Message);
         }
+    }
+
+    private static async Task<IResult> ListExports(
+        ICurrentUser user, AppDbContext db, CancellationToken ct)
+    {
+        if (!await IsStaff(user, db, ct)) return TypedResults.Forbid();
+        var jobs = await db.ReportExportJobs.AsNoTracking()
+            .Where(job => job.OwnerId == user.UserId)
+            .OrderByDescending(job => job.CreatedAt)
+            .Take(25)
+            .Select(job => new ReportExportSummaryResponse(
+                job.Id,
+                job.ReportType,
+                job.Format,
+                job.Status,
+                DateTime.SpecifyKind(job.CreatedAt, DateTimeKind.Utc),
+                job.CompletedAt == null ? null : DateTime.SpecifyKind(job.CompletedAt.Value, DateTimeKind.Utc)))
+            .ToListAsync(ct);
+        return TypedResults.Ok<IReadOnlyList<ReportExportSummaryResponse>>(jobs);
     }
 
     private static async Task<IResult> GetExport(Guid jobId, ICurrentUser user, IPermissionService permissions,

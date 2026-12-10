@@ -157,3 +157,35 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
 
   return undefined as T;
 }
+
+export type ExportDownloadResult =
+  | { kind: 'status'; id: string; status: string }
+  | { kind: 'file'; blob: Blob; filename: string };
+
+export async function fetchExportJobResult(jobId: string): Promise<ExportDownloadResult> {
+  const response = await fetch(`${API_BASE}/exports/${encodeURIComponent(jobId)}`, {
+    method: 'GET',
+    credentials: 'include',
+  });
+
+  if (response.status === 401) {
+    clearCsrfToken();
+    unauthorizedHandler?.();
+  }
+
+  if (!response.ok) {
+    throw await toApiError(response);
+  }
+
+  const contentType = response.headers.get('content-type') ?? '';
+  if (contentType.includes('application/json')) {
+    const data = (await response.json()) as { id: string; status: string };
+    return { kind: 'status', id: data.id, status: data.status };
+  }
+
+  const disposition = response.headers.get('content-disposition') ?? '';
+  const match = /filename="?([^";]+)"?/i.exec(disposition);
+  const filename = match?.[1] ?? `report-${jobId}`;
+  const blob = await response.blob();
+  return { kind: 'file', blob, filename };
+}

@@ -1,6 +1,9 @@
+using System.Text.Json.Serialization;
 using LabSoft.Application.Authorization;
 using LabSoft.Domain;
+using LabSoft.Infrastructure.Persistence;
 using LabSoft.Infrastructure.Stock;
+using Microsoft.EntityFrameworkCore;
 
 namespace LabSoft.WebApi.Inventory;
 
@@ -13,11 +16,44 @@ public sealed record GoodsReceiptLineInput(
     Guid LineId, decimal QuantityReceived, decimal UnitCost, IReadOnlyList<string>? AssetTags);
 public sealed record GoodsReceiptRequest(IReadOnlyList<GoodsReceiptLineInput>? Lines);
 public sealed record PurchaseOrderResponse(Guid Id, string Status);
+public sealed record PurchaseOrderLineDetailResponse(
+    Guid Id,
+    Guid ItemId,
+    string ItemSku,
+    string ItemName,
+    string UnitCode,
+    string Tracking,
+    bool AllowsFraction,
+    decimal QuantityOrdered,
+    decimal QuantityReceived,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? UnitCost);
+public sealed record PurchaseOrderDetailResponse(
+    Guid Id,
+    Guid LabId,
+    string PoNumber,
+    string VendorName,
+    string Status,
+    Guid RequestedBy,
+    string? RequestedByName,
+    Guid? ApprovedBy,
+    string? ApprovedByName,
+    DateTime? ApprovedAt,
+    string? Notes,
+    DateTime CreatedAt,
+    IReadOnlyList<PurchaseOrderLineDetailResponse> Lines);
 
 public static class PurchaseOrderEndpoints
 {
     public static void MapPurchaseOrderEndpoints(this WebApplication app)
     {
+        app.MapGet("/api/labs/{labId:guid}/purchase-orders", ListAsync)
+            .RequireAuthorization()
+            .WithName("ListLabPurchaseOrders")
+            .WithSummary("List purchase orders for a laboratory")
+            .Produces<IReadOnlyList<PurchaseOrderDetailResponse>>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound);
         app.MapPost("/api/labs/{labId:guid}/purchase-orders", CreateAsync)
             .RequireAuthorization()
             .WithName("CreatePurchaseOrder")
@@ -38,6 +74,118 @@ public static class PurchaseOrderEndpoints
             .RequireAuthorization()
             .WithName("ReceivePurchaseOrder")
             .WithSummary("Receive goods against an approved purchase order");
+    }
+
+    private static async Task<IResult> ListAsync(
+        Guid labId,
+        string? status,
+        ICurrentUser user,
+        IPermissionService permissions,
+        AppDbContext db,
+        CancellationToken cancellationToken)
+    {
+        if (user.IsStudent || !await db.StaffUsers.AsNoTracking()
+                .AnyAsync(staff => staff.Id == user.UserId && staff.IsActive, cancellationToken))
+        {
+            return TypedResults.Forbid();
+        }
+
+        if (!await db.Labs.AsNoTracking().AnyAsync(lab => lab.Id == labId, cancellationToken))
+        {
+            return TypedResults.NotFound();
+        }
+
+        var accessibleLabs = await permissions.LabsAsync(user.UserId, cancellationToken);
+        if (!accessibleLabs.Contains(labId))
+        {
+            return TypedResults.Forbid();
+        }
+
+        var query = db.PurchaseOrders.AsNoTracking().Where(po => po.LabId == labId);
+        var trimmedStatus = string.IsNullOrWhiteSpace(status) ? "all" : status.Trim();
+        if (!string.Equals(trimmedStatus, "all", StringComparison.OrdinalIgnoreCase))
+        {
+            if (Enum.TryParse<PurchaseOrderStatus>(trimmedStatus, ignoreCase: true, out var parsedStatus) &&
+                Enum.GetNames<PurchaseOrderStatus>().Contains(trimmedStatus, StringComparer.OrdinalIgnoreCase))
+            {
+                query = query.Where(po => po.Status == parsedStatus);
+            }
+            else
+            {
+                return TypedResults.Problem(
+                    statusCode: StatusCodes.Status400BadRequest,
+                    title: "invalid_status",
+                    detail: "Invalid purchase order status filter.");
+            }
+        }
+
+        var orders = await query
+            .OrderByDescending(po => po.CreatedAt)
+            .Take(200)
+            .ToListAsync(cancellationToken);
+
+        var showCost =
+            await permissions.HasAsync(user.UserId, labId, Perm.CostView, cancellationToken) ||
+            await permissions.HasAsync(user.UserId, labId, Perm.PoRequest, cancellationToken) ||
+            await permissions.HasAsync(user.UserId, labId, Perm.PoReceive, cancellationToken) ||
+            await permissions.HasAsync(user.UserId, labId, Perm.PoApprove, cancellationToken);
+
+        var orderIds = orders.Select(po => po.Id).ToArray();
+        var staffIds = orders
+            .SelectMany(po => new Guid?[] { po.RequestedBy, po.ApprovedBy })
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToArray();
+        var staffNames = staffIds.Length == 0
+            ? new Dictionary<Guid, string>()
+            : await db.StaffUsers.AsNoTracking()
+                .Where(staff => staffIds.Contains(staff.Id))
+                .ToDictionaryAsync(staff => staff.Id, staff => staff.FullName, cancellationToken);
+
+        var linesByOrder = orderIds.Length == 0
+            ? new Dictionary<Guid, List<PurchaseOrderLineDetailResponse>>()
+            : (await (
+                from line in db.PurchaseOrderLines.AsNoTracking()
+                join item in db.Items.AsNoTracking() on line.ItemId equals item.Id
+                join unit in db.Units.AsNoTracking() on item.UnitCode equals unit.Code
+                where orderIds.Contains(line.PoId)
+                orderby item.Name
+                select new
+                {
+                    line.PoId,
+                    Dto = new PurchaseOrderLineDetailResponse(
+                        line.Id,
+                        line.ItemId,
+                        item.Sku,
+                        item.Name,
+                        item.UnitCode,
+                        item.Tracking.ToString(),
+                        unit.AllowsFraction,
+                        line.QuantityOrdered,
+                        line.QuantityReceived,
+                        showCost ? line.UnitCost : null)
+                })
+                .ToListAsync(cancellationToken))
+                .GroupBy(row => row.PoId)
+                .ToDictionary(group => group.Key, group => group.Select(entry => entry.Dto).ToList());
+
+        var result = orders.Select(po => new PurchaseOrderDetailResponse(
+            po.Id,
+            po.LabId,
+            po.PoNumber,
+            po.VendorName,
+            po.Status.ToString(),
+            po.RequestedBy,
+            staffNames.GetValueOrDefault(po.RequestedBy),
+            po.ApprovedBy,
+            po.ApprovedBy is Guid approvedBy ? staffNames.GetValueOrDefault(approvedBy) : null,
+            po.ApprovedAt is DateTime approvedAt ? DateTime.SpecifyKind(approvedAt, DateTimeKind.Utc) : null,
+            po.Notes,
+            DateTime.SpecifyKind(po.CreatedAt, DateTimeKind.Utc),
+            linesByOrder.TryGetValue(po.Id, out var lines) ? lines : [])).ToList();
+
+        return TypedResults.Ok<IReadOnlyList<PurchaseOrderDetailResponse>>(result);
     }
 
     private static async Task<IResult> CreateAsync(

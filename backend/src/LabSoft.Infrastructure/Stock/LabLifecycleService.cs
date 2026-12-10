@@ -232,6 +232,7 @@ public sealed class LabLifecycleService(
             LabId = targetId, Sku = source.Sku, Name = source.Name, Description = source.Description,
             Category = source.Category, Kind = source.Kind, Tracking = source.Tracking, UnitCode = source.UnitCode,
             BatchNo = source.BatchNo, ExpiryDate = source.ExpiryDate, AverageUnitCost = source.AverageUnitCost,
+            IsActive = source.IsActive,
             LocationId = merge ? source.LocationId : null
         };
         db.Items.Add(item);

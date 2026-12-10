@@ -98,9 +98,24 @@ public static class PermissionCatalog
             : throw new ArgumentOutOfRangeException(nameof(permission), permission, "Unknown permission.");
 
     public static Perm ParseKey(string key) =>
-        Keys.FirstOrDefault(pair => pair.Value == key) is var pair && pair.Value is not null
-            ? pair.Key
+        TryParseKey(key, out var permission)
+            ? permission
             : throw new InvalidOperationException($"Unknown permission key '{key}' in the database.");
+
+    public static bool TryParseKey(string key, out Perm permission)
+    {
+        foreach (var pair in Keys)
+        {
+            if (string.Equals(pair.Value, key, StringComparison.Ordinal))
+            {
+                permission = pair.Key;
+                return true;
+            }
+        }
+
+        permission = default;
+        return false;
+    }
 
     public static Dictionary<Perm, PermissionMode> CreateDefaults(
         bool isSuperAdmin,

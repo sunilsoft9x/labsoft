@@ -3,44 +3,49 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom
 import { AuthProvider, HomeRedirect, RequireAccess, RequireAuth } from './auth/AuthContext';
 import { ROUTE_DEFINITIONS } from './auth/permissions';
 import { AppShell } from './components/AppShell';
+import { AdminPage } from './features/admin/AdminPage';
+import { ApprovalsPage } from './features/approvals/ApprovalsPage';
+import { DepartmentDashboardPage } from './features/department/DepartmentDashboardPage';
 import { DeskPage } from './features/desk/DeskPage';
 import { ItemsPage } from './features/items/ItemsPage';
+import { PurchaseOrdersPage } from './features/po/PurchaseOrdersPage';
+import { ReportsPage } from './features/reports/ReportsPage';
 import { ReturnsPage } from './features/returns/ReturnsPage';
+import { LabSettingsPage } from './features/settings/LabSettingsPage';
+import { StocktakePage } from './features/stocktake/StocktakePage';
 import { StoragePage } from './features/storage/StoragePage';
 import { StudentPortalPage } from './features/student/StudentPortalPage';
 import { ForbiddenPage } from './pages/ForbiddenPage';
 import { LoginPage } from './pages/LoginPage';
-import { ShellPlaceholderPage } from './pages/PlaceholderPages';
 
-const PAGE_DESCRIPTIONS: Record<string, string> = {
-  '/approvals': 'Review Days loan requests, incident write-offs, and purchase order approvals.',
-  '/purchase-orders': 'Create purchase requests, track approvals, and record goods receipts.',
-  '/stocktake': 'Record shelf audit counts and apply reconciled stocktake adjustments.',
-  '/reports': 'Run stock, ledger, defaulter, consumption, and procurement exports.',
-  '/settings/lab': 'Configure lab loan limits, open hours, and staff permission overrides.',
-  '/department': 'Department Head overview across department labs, alerts, and fallback approvals.',
-  '/admin': 'Manage departments, labs, courses, staff assignments, and backup status.',
-};
-
-function renderRoutePage(path: string, label: string) {
+function renderRoutePage(path: string) {
   switch (path) {
     case '/desk':
       return <DeskPage />;
     case '/desk/returns':
       return <ReturnsPage />;
+    case '/approvals':
+      return <ApprovalsPage />;
     case '/items':
       return <ItemsPage />;
     case '/storage':
       return <StoragePage />;
+    case '/purchase-orders':
+      return <PurchaseOrdersPage />;
+    case '/stocktake':
+      return <StocktakePage />;
+    case '/reports':
+      return <ReportsPage />;
+    case '/settings/lab':
+      return <LabSettingsPage />;
+    case '/department':
+      return <DepartmentDashboardPage />;
+    case '/admin':
+      return <AdminPage />;
     case '/student':
       return <StudentPortalPage />;
     default:
-      return (
-        <ShellPlaceholderPage
-          title={label}
-          description={PAGE_DESCRIPTIONS[path] ?? ''}
-        />
-      );
+      return <ForbiddenPage />;
   }
 }
 
@@ -66,7 +71,7 @@ export function AppRoutes() {
             path={route.path}
             element={
               <RequireAccess rule={route.access}>
-                {renderRoutePage(route.path, route.label)}
+                {renderRoutePage(route.path)}
               </RequireAccess>
             }
           />

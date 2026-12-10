@@ -78,6 +78,12 @@ public sealed record StudentPortalIssueResponse(
     DateTime? ClosedAt,
     IReadOnlyList<StudentPortalIssueLineResponse> Lines);
 
+public sealed record StudentRegistryStatusResponse(
+    int TotalStudents,
+    int ActiveStudents,
+    int InactiveStudents,
+    DateTime? LastSyncedAt);
+
 public static class StudentEndpoints
 {
     public static void MapStudentEndpoints(this WebApplication app)
@@ -90,6 +96,9 @@ public static class StudentEndpoints
         routes.MapGet("/me", GetProfileAsync).WithName("GetStudentProfile");
         routes.MapPatch("/me", UpdateProfileAsync).WithName("UpdateStudentProfile");
         routes.MapGet("/me/issues", GetMyIssuesAsync).WithName("GetStudentIssues");
+        app.MapGet("/api/admin/registry-status", GetRegistryStatusAsync)
+            .RequireAuthorization()
+            .WithName("GetStudentRegistryStatus");
     }
 
     private static async Task<IResult> SearchAsync(
@@ -402,6 +411,46 @@ public static class StudentEndpoints
                 : [])).ToList();
 
         return TypedResults.Ok<IReadOnlyList<StudentPortalIssueResponse>>(result);
+    }
+
+    private static async Task<IResult> GetRegistryStatusAsync(
+        ICurrentUser currentUser,
+        AppDbContext db,
+        CancellationToken cancellationToken)
+    {
+        if (currentUser.IsStudent)
+        {
+            return TypedResults.Forbid();
+        }
+
+        var staff = await db.StaffUsers.AsNoTracking()
+            .Where(user => user.Id == currentUser.UserId && user.IsActive)
+            .Select(user => new { user.IsSuperAdmin })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (staff is null)
+        {
+            return TypedResults.Forbid();
+        }
+
+        var isDepartmentHead = !staff.IsSuperAdmin && await db.StaffDepartmentRoles.AsNoTracking()
+            .AnyAsync(role => role.UserId == currentUser.UserId && role.Role == DepartmentRole.DepartmentHead,
+                cancellationToken);
+        if (!staff.IsSuperAdmin && !isDepartmentHead)
+        {
+            return TypedResults.Forbid();
+        }
+
+        var total = await db.Students.AsNoTracking().CountAsync(cancellationToken);
+        var active = await db.Students.AsNoTracking().CountAsync(s => s.IsActive, cancellationToken);
+        var lastSyncedAt = await db.Students.AsNoTracking()
+            .Select(s => s.RegistrySyncedAt)
+            .MaxAsync(cancellationToken);
+
+        return TypedResults.Ok(new StudentRegistryStatusResponse(
+            total,
+            active,
+            total - active,
+            lastSyncedAt is DateTime synced ? DateTime.SpecifyKind(synced, DateTimeKind.Utc) : null));
     }
 
     private static bool IsStudent(ClaimsPrincipal principal, out Guid studentId)

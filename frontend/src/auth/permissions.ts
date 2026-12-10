@@ -115,6 +115,26 @@ export function hasLabPermission(
   return mode !== undefined && allowedModes.includes(mode);
 }
 
+export function getApprovalCapability(
+  me: MeResponse | null | undefined,
+  lab: MeLab | null | undefined,
+  permission: string,
+): { allowed: boolean; isFallback: boolean; waitingForAbsence: boolean } {
+  if (!me || !lab) {
+    return { allowed: false, isFallback: false, waitingForAbsence: false };
+  }
+  if (me.isSuperAdmin || hasLabPermission(lab, permission, ['full'])) {
+    return { allowed: true, isFallback: false, waitingForAbsence: false };
+  }
+  if (hasLabPermission(lab, permission, ['fallback'])) {
+    if (!lab.inchargeAvailable) {
+      return { allowed: true, isFallback: true, waitingForAbsence: false };
+    }
+    return { allowed: false, isFallback: false, waitingForAbsence: true };
+  }
+  return { allowed: false, isFallback: false, waitingForAbsence: false };
+}
+
 export function canAccessRule(
   me: MeResponse | null | undefined,
   activeLab: MeLab | null | undefined,

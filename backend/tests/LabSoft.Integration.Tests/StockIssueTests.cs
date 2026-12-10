@@ -175,6 +175,51 @@ public sealed class StockIssueTests(StockIssueFixture fixture) : IClassFixture<S
     }
 
     [Fact]
+    public async Task IncidentReport_SkipsAbsentInchargesAndFallsBackToDepartmentHead()
+    {
+        var item = await fixture.CreateItemAsync(10, averageUnitCost: 1);
+        var issue = await fixture.IssueAsync([new(item, 2, null)]);
+        var headId = Guid.CreateVersion7();
+
+        await using (var db = fixture.CreateDb())
+        {
+            var dept = await db.Departments.SingleAsync();
+            db.StaffUsers.Add(new StaffUser { Id = headId, Email = "head@chitkara.edu.in", FullName = "Head" });
+            db.StaffDepartmentRoles.Add(new StaffDepartmentRole
+            {
+                UserId = headId,
+                DepartmentId = dept.Id,
+                Role = DepartmentRole.DepartmentHead
+            });
+            var role = await db.StaffLabRoles.SingleAsync(r => r.UserId == fixture.InchargeId);
+            role.AbsentUntil = new DateTime(2026, 12, 9, 6, 0, 0, DateTimeKind.Utc);
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            var incidentId = await fixture.ReportIncidentAsync(issue.Id, 1);
+
+            await using var db = fixture.CreateDb();
+            Assert.False(await db.NotificationOutbox.AnyAsync(outbox =>
+                outbox.DedupeKey == $"incident:{incidentId}:incharge@chitkara.edu.in"));
+            Assert.True(await db.NotificationOutbox.AnyAsync(outbox =>
+                outbox.DedupeKey == $"incident:{incidentId}:head@chitkara.edu.in"));
+        }
+        finally
+        {
+            await using var db = fixture.CreateDb();
+            var role = await db.StaffLabRoles.SingleAsync(r => r.UserId == fixture.InchargeId);
+            role.AbsentUntil = null;
+            var headRole = await db.StaffDepartmentRoles.SingleOrDefaultAsync(r => r.UserId == headId);
+            if (headRole is not null) db.StaffDepartmentRoles.Remove(headRole);
+            var headUser = await db.StaffUsers.SingleOrDefaultAsync(u => u.Id == headId);
+            if (headUser is not null) db.StaffUsers.Remove(headUser);
+            await db.SaveChangesAsync();
+        }
+    }
+
+    [Fact]
     public async Task FailedTransaction_RollsBackIssueLedgerStockAndOutbox()
     {
         var item = await fixture.CreateItemAsync(2);

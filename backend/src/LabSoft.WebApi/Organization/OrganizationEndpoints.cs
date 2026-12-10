@@ -2,6 +2,7 @@ using System.Text.Json;
 using LabSoft.Application.Authorization;
 using LabSoft.Domain;
 using LabSoft.Domain.Entities;
+using LabSoft.Infrastructure.Authorization;
 using LabSoft.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -51,6 +52,7 @@ public static class OrganizationEndpoints
         routes.MapPut("/departments/{id:guid}", UpdateDepartment);
         routes.MapPost("/departments/{id:guid}/archive", ArchiveDepartment);
         routes.MapPut("/departments/{id:guid}/heads/{userId:guid}", AppointHead);
+        routes.MapDelete("/departments/{id:guid}/heads/{userId:guid}", RemoveHead);
         routes.MapGet("/departments/{departmentId:guid}/labs", ListLabs);
         routes.MapGet("/departments/{departmentId:guid}/labs/{labId:guid}", GetLab);
         routes.MapPost("/departments/{departmentId:guid}/labs", CreateLab);
@@ -182,7 +184,7 @@ public static class OrganizationEndpoints
         return TypedResults.Ok(DepartmentDto(department));
     }
 
-    private static async Task<IResult> AppointHead(Guid id, Guid userId, ICurrentUser user, AppDbContext db, HttpContext http, CancellationToken ct)
+    private static async Task<IResult> AppointHead(Guid id, Guid userId, ICurrentUser user, AppDbContext db, PermissionCache permissionCache, HttpContext http, CancellationToken ct)
     {
         if (!await IsAdmin(user, db, ct)) return TypedResults.Forbid();
         if (await LockDepartment(db, id, ct) is null ||
@@ -200,8 +202,29 @@ public static class OrganizationEndpoints
                 ClientIp = http.Connection.RemoteIpAddress
             });
             await db.SaveChangesAsync(ct);
+            permissionCache.InvalidateUser(userId);
         }
         return TypedResults.Ok();
+    }
+
+    private static async Task<IResult> RemoveHead(Guid id, Guid userId, ICurrentUser user, AppDbContext db, PermissionCache permissionCache, HttpContext http, CancellationToken ct)
+    {
+        if (!await IsAdmin(user, db, ct)) return TypedResults.Forbid();
+        var role = await db.StaffDepartmentRoles.SingleOrDefaultAsync(x => x.UserId == userId && x.DepartmentId == id && x.Role == DepartmentRole.DepartmentHead, ct);
+        if (role is null) return TypedResults.NotFound();
+        db.StaffDepartmentRoles.Remove(role);
+        db.AdminAuditLog.Add(new AdminAuditLogEntry
+        {
+            ActorId = user.UserId,
+            Action = "DepartmentHeadRemoved",
+            Entity = "staff_department_roles",
+            EntityId = userId,
+            Before = JsonSerializer.SerializeToDocument(new { departmentId = id }),
+            ClientIp = http.Connection.RemoteIpAddress
+        });
+        await db.SaveChangesAsync(ct);
+        permissionCache.InvalidateUser(userId);
+        return TypedResults.NoContent();
     }
 
     private static async Task<IResult> ListLabs(Guid departmentId, bool? includeArchived, ICurrentUser user, AppDbContext db, CancellationToken ct)
