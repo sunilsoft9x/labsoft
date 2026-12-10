@@ -1,0 +1,44 @@
+# OPTIONAL add-on: campus LAN listener (T-33, Guide 6.2). Off by default: LabSoft is served through
+# the Cloudflare Tunnel only (decision 2026-12-10). Use only if campus users should reach the server
+# directly on the LAN; it then needs internal DNS and a Let's Encrypt certificate (docs/runbook.md).
+#
+#   docker compose -f compose.yaml -f compose.lan.yaml up -d --wait
+#   docker compose -f compose.yaml -f compose.lan.yaml --profile certs up -d certbot
+services:
+  nginx:
+    environment:
+      LAN_LISTENER: "on"
+      CERT_CHECK_SECONDS: ${CERT_CHECK_SECONDS:-3600}
+    ports:
+      # LAN interface only (Spec 7.4). 8081, the tunnel listener, is never published.
+      - "${LAN_BIND_IP:?set LAN_BIND_IP in .env}:${LAN_HTTPS_PORT:-443}:8443"
+      - "${LAN_BIND_IP:?set LAN_BIND_IP in .env}:${LAN_HTTP_PORT:-80}:8080"
+    secrets: [tls_bootstrap_crt, tls_bootstrap_key]
+    volumes:
+      - certs:/etc/letsencrypt:ro
+
+  certbot:
+    profiles: [certs]
+    image: certbot/dns-cloudflare:v5.11.0
+    entrypoint: ["/bin/sh", "/opt/labsoft/run.sh"]
+    environment:
+      LABSOFT_HOSTNAME: ${LABSOFT_HOSTNAME:-labsoft.chitkara.edu.in}
+      LETSENCRYPT_EMAIL: ${LETSENCRYPT_EMAIL:-}
+      LETSENCRYPT_STAGING: ${LETSENCRYPT_STAGING:-0}
+    secrets: [cf_dns_api]
+    volumes:
+      - certs:/etc/letsencrypt
+      - ./ops/certbot:/opt/labsoft:ro
+    networks: [internal]
+    restart: unless-stopped
+
+volumes:
+  certs: {}
+
+secrets:
+  tls_bootstrap_crt:
+    file: ${SECRETS_DIR:-./secrets}/tls_bootstrap_crt
+  tls_bootstrap_key:
+    file: ${SECRETS_DIR:-./secrets}/tls_bootstrap_key
+  cf_dns_api:
+    file: ${SECRETS_DIR:-./secrets}/cf_dns_api.ini

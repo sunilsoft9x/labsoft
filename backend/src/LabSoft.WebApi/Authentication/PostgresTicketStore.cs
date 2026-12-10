@@ -10,8 +10,9 @@ namespace LabSoft.WebApi.Authentication;
 public sealed class PostgresTicketStore(IConfiguration configuration, IDataProtectionProvider protectionProvider) : ITicketStore
 {
     // Resolved on use, so requests that never touch a session (e.g. /health) do not need a database.
-    private string ConnectionString => configuration.GetConnectionString("Db")
-        ?? throw new InvalidOperationException("ConnectionStrings:Db is required.");
+    // ConnectionStrings:DbFile (a Docker secret) counts too: production never sets ConnectionStrings:Db.
+    private string ConnectionString => LabSoft.WebApi.Hosting.HostingConfiguration.ResolveConnectionString(configuration)
+        ?? throw new InvalidOperationException("ConnectionStrings:Db (or ConnectionStrings:DbFile) is required.");
 
     public const string AbsoluteExpiryKey = "labsoft.absolute-expiry";
     private readonly IDataProtector protector = protectionProvider.CreateProtector("LabSoft.AuthSessions.v1");

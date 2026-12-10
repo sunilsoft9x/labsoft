@@ -154,9 +154,10 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Dockerfiles (non-root, read-only API), `compose.yaml` per Guide 6.1 with pinned versions, secrets files, health checks, `ops/make-secrets.sh`.
   Done when: `docker compose up` on a clean VM reaches healthy state; `/health/ready` is 200.
 
-- [ ] **T-33 Nginx listeners and certificates** · Tool: Antigravity · Depends: T-32 · Risk: High
+- [x] **T-33 Nginx listeners and certificates** · Tool: Antigravity · Depends: T-32 · Risk: High
   Guide 6.2: LAN listener (TLS, strips CF headers), tunnel listener (8081, trusts CF-Connecting-IP, sets X-LabSoft-Via), CSP and security headers, certbot DNS-01 container.
   Done when: forged `CF-Connecting-IP` on LAN is ignored in audit logs; `/hangfire` via tunnel listener returns 404; certificate valid from a LAN browser.
+  Note (2026-12-10): access is tunnel-only by decision; the LAN listener and certbot are an opt-in add-on (`compose.lan.yaml`), off by default. The LAN-browser certificate check applies only when the add-on is enabled (docs/runbook.md).
 
 - [ ] **T-34 Cloudflare Tunnel and Access (free plan)** · Tool: Antigravity (plus manual Cloudflare dashboard steps) · Depends: T-33 · Risk: High
   `cloudflared` config, Access application with staff Allow policy and student Bypass policies (Spec 7.2), `CloudflareAccessMiddleware` validating `Cf-Access-Jwt-Assertion` (Guide 4.1), shared bypass-path config with a test. Write the dashboard steps into `docs/runbook.md`.

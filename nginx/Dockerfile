@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1
-# LabSoft web image: nginx + the built SPA (Guide 6.1). Build from the repository root:
+# LabSoft web image: nginx + the built SPA (Guide 6.1, 6.2). Build from the repository root:
 #   docker build -f nginx/Dockerfile -t labsoft-web:<version> .
-# nginx runs as the unprivileged "nginx" user (uid 101), so it listens on ports above 1024;
-# compose maps the host's LAN port onto them.
+# nginx runs as the unprivileged "nginx" user (uid 101), so it listens on ports above 1024.
+# 8081 is the tunnel listener (cloudflared only). The optional LAN listener (8443, plus the 8080
+# redirect) is off by default and is published only by compose.lan.yaml.
 
 FROM node:22.24.0-bookworm-slim AS spa
 WORKDIR /src/frontend
@@ -13,15 +14,26 @@ RUN --mount=type=secret,id=extra_ca,required=false \
 COPY frontend/ ./
 RUN npm run build
 
+# A throwaway certificate for the `nginx -t` build check only; never copied into the final image.
+FROM postgres:18.7-bookworm AS testcert
+RUN openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj "/CN=nginx-config-test.invalid" \
+      -keyout /test.key -out /test.crt 2>/dev/null
+
 FROM nginx:1.30.9-alpine AS runtime
 RUN rm -f /etc/nginx/conf.d/*.conf /docker-entrypoint.d/*.sh /docker-entrypoint.d/*.envsh
 COPY nginx/nginx.conf /etc/nginx/nginx.conf
 COPY nginx/snippets/ /etc/nginx/snippets/
 COPY nginx/conf.d/ /etc/nginx/conf.d/
+COPY nginx/optional/ /etc/nginx/optional/
+COPY --chmod=0755 nginx/entrypoint.sh /usr/local/bin/labsoft-nginx-entrypoint.sh
 COPY --from=spa /src/frontend/dist/ /usr/share/nginx/html/
-RUN nginx -t
+# Syntax check with the throwaway certificate, removed again in the same layer.
+RUN --mount=type=bind,from=testcert,source=/,target=/mnt/testcert \
+    cp /mnt/testcert/test.crt /mnt/testcert/test.key /etc/nginx/ \
+ && /usr/local/bin/labsoft-nginx-entrypoint.sh test \
+ && rm -f /etc/nginx/test.crt /etc/nginx/test.key /tmp/nginx_*.conf /tmp/nginx.pid
 USER 101:101
-EXPOSE 8080
+EXPOSE 8080 8081 8443
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=5 \
   CMD ["wget", "-q", "--spider", "http://127.0.0.1:8080/nginx-health"]
-CMD ["nginx", "-g", "daemon off;"]
+ENTRYPOINT ["/usr/local/bin/labsoft-nginx-entrypoint.sh"]

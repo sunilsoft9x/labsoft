@@ -2,8 +2,9 @@
 #   ./ops/make-secrets.sh          # once; writes ./secrets (never commit it)
 #   cp .env.example .env           # then fill in the client ids and LAN address
 #   docker compose up -d --build --wait
-# cloudflared and certbot are behind the "edge" profile until T-33/T-34 finish their configuration:
-#   docker compose --profile edge up -d
+# Access is through the Cloudflare Tunnel only (no host port is published). Optional parts:
+#   docker compose --profile tunnel up -d                   # cloudflared (T-34), needs the tunnel token
+#   docker compose -f compose.yaml -f compose.lan.yaml ...  # campus LAN listener, off by default (T-33)
 name: labsoft
 
 x-api-image: &api-image
@@ -101,12 +102,12 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    ports:
-      # T-32 interim: HTTP on the host's loopback only. T-33 publishes the LAN TLS listener
-      # on ${LAN_BIND_IP}:443 and adds the tunnel listener on 8081 (never published).
-      - "127.0.0.1:${WEB_HTTP_PORT:-8080}:8080"
-    volumes:
-      - certs:/etc/letsencrypt:ro
+    environment:
+      LABSOFT_HOSTNAME: ${LABSOFT_HOSTNAME:-labsoft.chitkara.edu.in}
+      # LabSoft is served through the Cloudflare Tunnel only, so nginx publishes no host port and only
+      # cloudflared reaches its tunnel listener (8081). The campus LAN listener is an opt-in add-on:
+      #   docker compose -f compose.yaml -f compose.lan.yaml up -d
+      LAN_LISTENER: "off"
     depends_on:
       api: { condition: service_healthy }
     networks:
@@ -114,24 +115,13 @@ services:
     restart: unless-stopped
 
   cloudflared:
-    profiles: [edge]
+    profiles: [tunnel]
     image: cloudflare/cloudflared:2026.12.0
     command: tunnel --no-autoupdate run
     environment:
       TUNNEL_TOKEN_FILE: /run/secrets/cf_tunnel_token
     secrets: [cf_tunnel_token]
     networks: [internal]
-    restart: unless-stopped
-
-  certbot:
-    profiles: [edge]
-    image: certbot/dns-cloudflare:v5.11.0
-    entrypoint: >-
-      /bin/sh -c 'trap exit TERM; while :; do certbot renew --dns-cloudflare
-      --dns-cloudflare-credentials /run/secrets/cf_dns_api --quiet; sleep 12h; done'
-    secrets: [cf_dns_api]
-    volumes:
-      - certs:/etc/letsencrypt
     restart: unless-stopped
 
 networks:
@@ -142,7 +132,6 @@ networks:
 
 volumes:
   pgdata: {}
-  certs: {}
   dpkeys: {}
 
 secrets:
@@ -160,5 +149,3 @@ secrets:
     file: ${SECRETS_DIR:-./secrets}/receipt_hmac_key
   cf_tunnel_token:
     file: ${SECRETS_DIR:-./secrets}/cf_tunnel_token
-  cf_dns_api:
-    file: ${SECRETS_DIR:-./secrets}/cf_dns_api.ini

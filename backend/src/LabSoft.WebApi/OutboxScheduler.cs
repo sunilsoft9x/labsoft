@@ -13,7 +13,7 @@ public sealed class OutboxScheduler(
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(configuration.GetConnectionString("Db")))
+        if (string.IsNullOrWhiteSpace(LabSoft.WebApi.Hosting.HostingConfiguration.ResolveConnectionString(configuration)))
         {
             logger.LogWarning("Background job server is disabled.");
             return Task.CompletedTask;

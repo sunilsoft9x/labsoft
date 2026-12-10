@@ -449,6 +449,7 @@ Overdue thresholds respect lab working hours: an hourly issue due after closing 
 
 - **External:** public DNS for `labsoft.chitkara.edu.in` is a proxied CNAME to the tunnel. `cloudflared` connects outbound and forwards to Nginx on an internal-only port. No inbound firewall ports are opened.
 - **Campus:** internal DNS resolves the same name to the server's LAN address. Nginx serves HTTPS on 443 with a publicly trusted certificate, so the same URL, cookies and OAuth origins work on both paths.
+- **Decision (2026-12-10):** LabSoft is not used on the local network. Everyone, on campus or off, reaches it through the internet via the Cloudflare Tunnel, and the default stack publishes no host port. The campus LAN listener above remains available as an opt-in add-on (`compose.lan.yaml`), disabled by default. Consequences to settle in T-34/T-37: every staff user goes through Cloudflare Access (free plan: 50 seats), and the mobile app reaches the API through the tunnel rather than the LAN.
 
 ## 7.2 Cloudflare configuration
 
