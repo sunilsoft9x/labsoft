@@ -46,7 +46,17 @@ jobs:
         run: dotnet build backend/LabSoft.sln --no-restore -warnaserror
 
       - name: Run all .NET tests
-        run: dotnet test backend/LabSoft.sln --no-build --verbosity normal --blame-hang-timeout 5m --blame-hang-dump-type none
+        run: dotnet test backend/LabSoft.sln --no-build --verbosity normal --blame-hang-timeout 3m --blame-hang-dump-type full --results-directory "${{ runner.temp }}/testresults"
+
+      - name: Print managed stacks from hang dumps
+        if: failure()
+        run: |
+          dotnet tool install -g dotnet-dump
+          export PATH="$PATH:$HOME/.dotnet/tools"
+          for d in $(find "${{ runner.temp }}/testresults" -name '*.dmp'); do
+            echo "===== $d"
+            dotnet-dump analyze "$d" -c "clrthreads" -c "clrstack -all" -c "dumpasync" -c "exit" || true
+          done
 
       - name: Install frontend dependencies (lockfile enforced)
         run: npm --prefix frontend ci
