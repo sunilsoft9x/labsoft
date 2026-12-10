@@ -39,7 +39,7 @@ public sealed partial class AuthenticationTests
     {
         var ids = new MatrixIds(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(),
             Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(),
-            Guid.CreateVersion7(), Guid.CreateVersion7());
+            Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         await using var db = NewOwnerContext();
         db.Labs.Add(new Lab
         {
@@ -109,6 +109,24 @@ public sealed partial class AuthenticationTests
             departmentId, actorId: staffId);
         await ledger.ApplyAsync(item, asset, StockAction.Issue, 0, -1, "Issue", ids.OpenIssue,
             departmentId, actorId: staffId);
+        db.Stocktakes.Add(new Stocktake
+        {
+            Id = ids.Stocktake,
+            LabId = labId,
+            Status = StocktakeStatus.Draft,
+            CountedBy = instructorId,
+            CountedAt = now
+        });
+        db.StocktakeLines.Add(new StocktakeLine
+        {
+            StocktakeId = ids.Stocktake,
+            ItemId = ids.Item,
+            CountedQty = 1,
+            ExpectedAvailable = 0,
+            SnapshotSequence = 2,
+            CountedAssetUnitIds = [ids.Asset],
+            ExpectedAssetUnitIds = []
+        });
         await db.SaveChangesAsync();
         return ids;
     }
@@ -174,6 +192,7 @@ public sealed partial class AuthenticationTests
                     route.Pattern.StartsWith("/api/issue-lines/", StringComparison.Ordinal) ||
                     route.Pattern.StartsWith("/api/incidents/", StringComparison.Ordinal) ||
                     route.Pattern.StartsWith("/api/purchase-orders/", StringComparison.Ordinal) ||
+                    route.Pattern.StartsWith("/api/stocktakes/", StringComparison.Ordinal) ||
                     route.Pattern.Equals("/api/transfers", StringComparison.Ordinal) ||
                     route.Pattern.Equals("/api/labels", StringComparison.Ordinal);
                 var valid = allowed
@@ -202,6 +221,8 @@ public sealed partial class AuthenticationTests
                 "itemId" => ids.Item.ToString(),
                 "id" when pattern.StartsWith("/api/purchase-orders/", StringComparison.Ordinal) =>
                     ids.PurchaseOrder.ToString(),
+                "id" when pattern.StartsWith("/api/stocktakes/", StringComparison.Ordinal) =>
+                    ids.Stocktake.ToString(),
                 "courseId" => ids.Course.ToString(),
                 "issueId" => issueId.ToString(),
                 "id" when pattern.StartsWith("/api/issue-lines/", StringComparison.Ordinal) => ids.Line.ToString(),
@@ -230,6 +251,10 @@ public sealed partial class AuthenticationTests
         "/api/labs/{labId:guid}/items" or "/api/labs/{labId:guid}/items/{itemId:guid}" when route.Method != "GET" =>
             new { sku = route.Method == "POST" ? "NEW-MATRIX-ITEM" : "MATRIX-ITEM", name = "Matrix item", category = "Test", kind = "Returnable", tracking = "Serialised", unitCode = "pcs", locationId = ids.Location, minThreshold = 0 },
         "/api/labs/{labId:guid}/locations" when route.Method == "POST" => new { level = "Almirah", code = "NEW-MATRIX" },
+        "/api/labs/{labId:guid}/stocktakes" when route.Method == "POST" =>
+            new { locationId = (Guid?)null, notes = "Matrix count",
+                lines = new[] { new { itemId = ids.Item, countedQty = (decimal?)null, assetUnitIds = new[] { ids.Asset } } } },
+        "/api/stocktakes/{id:guid}/apply" => new { reason = "Authorization matrix decision" },
         "/api/transfers" => new { fromItemId = ids.Item, toLabId = transferLabId, assetUnitId = ids.Asset, reason = "Matrix transfer" },
         "/api/labs/{labId:guid}/items/{itemId:guid}/shelf-writeoffs" => new { qty = 1, assetUnitIds = new[] { ids.Asset }, reason = "Matrix writeoff" },
         "/api/labels" => new { itemIds = new[] { ids.Item }, format = "50x25" },
@@ -269,6 +294,10 @@ public sealed partial class AuthenticationTests
             [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.Incharge],
         Access.ItemsEditor or Access.DaysApprover => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge],
         Access.IncidentApprover => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge],
+        Access.StocktakeCounter =>
+            [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge, MatrixPrincipal.Instructor, MatrixPrincipal.Attendant],
+        Access.StocktakeApplier => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge],
+        Access.StocktakeCanceller => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge, MatrixPrincipal.Instructor],
         Access.TransferApprover => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.Incharge],
         Access.PoRequester => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge, MatrixPrincipal.Instructor],
         Access.PoApprover => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge],
@@ -298,7 +327,7 @@ public sealed partial class AuthenticationTests
 
     private sealed record MatrixIds(
         Guid Item, Guid Asset, Guid Location, Guid Course, Guid OpenIssue, Guid Line, Guid Incident,
-        Guid PurchaseOrder, Guid PurchaseOrderLine);
+        Guid PurchaseOrder, Guid PurchaseOrderLine, Guid Stocktake);
 
     private enum MatrixPrincipal
     {

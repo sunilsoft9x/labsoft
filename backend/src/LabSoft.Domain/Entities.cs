@@ -300,6 +300,31 @@ public sealed class LabTransfer
     public DateTime PerformedAt { get; set; }
 }
 
+public sealed class Stocktake
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public Guid LabId { get; set; }
+    public Guid? LocationId { get; set; }
+    public StocktakeStatus Status { get; set; } = StocktakeStatus.Draft;
+    public Guid CountedBy { get; set; }
+    public DateTime CountedAt { get; set; }
+    public Guid? AppliedBy { get; set; }
+    public DateTime? AppliedAt { get; set; }
+    public string? Reason { get; set; }
+    public string? Notes { get; set; }
+}
+
+public sealed class StocktakeLine
+{
+    public Guid StocktakeId { get; set; }
+    public Guid ItemId { get; set; }
+    public decimal CountedQty { get; set; }
+    public decimal ExpectedAvailable { get; set; }
+    public long SnapshotSequence { get; set; }
+    public Guid[] CountedAssetUnitIds { get; set; } = [];
+    public Guid[] ExpectedAssetUnitIds { get; set; } = [];
+}
+
 public sealed class StockLedgerEntry
 {
     public long Sequence { get; set; }

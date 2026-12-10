@@ -1645,6 +1645,126 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LabSoft.Domain.Entities.Stocktake", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<DateTime?>("AppliedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("applied_at");
+
+                    b.Property<Guid?>("AppliedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("applied_by");
+
+                    b.Property<DateTime>("CountedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("counted_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("CountedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("counted_by");
+
+                    b.Property<Guid>("LabId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lab_id");
+
+                    b.Property<Guid?>("LocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("location_id");
+
+                    b.Property<string>("Notes")
+                        .HasColumnType("text")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("text")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("Draft")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_stocktakes");
+
+                    b.HasIndex("AppliedBy")
+                        .HasDatabaseName("ix_stocktakes_applied_by");
+
+                    b.HasIndex("CountedBy")
+                        .HasDatabaseName("ix_stocktakes_counted_by");
+
+                    b.HasIndex("LabId")
+                        .HasDatabaseName("ix_stocktakes_lab_id");
+
+                    b.HasIndex("LocationId")
+                        .HasDatabaseName("ix_stocktakes_location_id");
+
+                    b.ToTable("stocktakes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_stocktakes_status", "status IN ('Draft','Applied','Cancelled')");
+                        });
+                });
+
+            modelBuilder.Entity("LabSoft.Domain.Entities.StocktakeLine", b =>
+                {
+                    b.Property<Guid>("StocktakeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("stocktake_id");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.PrimitiveCollection<Guid[]>("CountedAssetUnitIds")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("counted_asset_unit_ids")
+                        .HasDefaultValueSql("'{}'::uuid[]");
+
+                    b.Property<decimal>("CountedQty")
+                        .HasPrecision(12, 3)
+                        .HasColumnType("numeric(12,3)")
+                        .HasColumnName("counted_qty");
+
+                    b.PrimitiveCollection<Guid[]>("ExpectedAssetUnitIds")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("expected_asset_unit_ids")
+                        .HasDefaultValueSql("'{}'::uuid[]");
+
+                    b.Property<decimal>("ExpectedAvailable")
+                        .HasPrecision(12, 3)
+                        .HasColumnType("numeric(12,3)")
+                        .HasColumnName("expected_available");
+
+                    b.Property<long>("SnapshotSequence")
+                        .HasColumnType("bigint")
+                        .HasColumnName("snapshot_sequence");
+
+                    b.HasKey("StocktakeId", "ItemId")
+                        .HasName("pk_stocktake_lines");
+
+                    b.HasIndex("ItemId")
+                        .HasDatabaseName("ix_stocktake_lines_item_id");
+
+                    b.ToTable("stocktake_lines", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_stocktake_lines_counted_qty", "counted_qty >= 0");
+                        });
+                });
+
             modelBuilder.Entity("LabSoft.Domain.Entities.StorageLocation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2257,6 +2377,52 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("fk_stock_ledger_items_item_id");
+                });
+
+            modelBuilder.Entity("LabSoft.Domain.Entities.Stocktake", b =>
+                {
+                    b.HasOne("LabSoft.Domain.Entities.StaffUser", null)
+                        .WithMany()
+                        .HasForeignKey("AppliedBy")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_stocktakes_staff_users_applied_by");
+
+                    b.HasOne("LabSoft.Domain.Entities.StaffUser", null)
+                        .WithMany()
+                        .HasForeignKey("CountedBy")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_stocktakes_staff_users_counted_by");
+
+                    b.HasOne("LabSoft.Domain.Entities.Lab", null)
+                        .WithMany()
+                        .HasForeignKey("LabId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_stocktakes_labs_lab_id");
+
+                    b.HasOne("LabSoft.Domain.Entities.StorageLocation", null)
+                        .WithMany()
+                        .HasForeignKey("LocationId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_stocktakes_storage_locations_location_id");
+                });
+
+            modelBuilder.Entity("LabSoft.Domain.Entities.StocktakeLine", b =>
+                {
+                    b.HasOne("LabSoft.Domain.Entities.Item", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_stocktake_lines_items_item_id");
+
+                    b.HasOne("LabSoft.Domain.Entities.Stocktake", null)
+                        .WithMany()
+                        .HasForeignKey("StocktakeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_stocktake_lines_stocktakes_stocktake_id");
                 });
 
             modelBuilder.Entity("LabSoft.Domain.Entities.StorageLocation", b =>
