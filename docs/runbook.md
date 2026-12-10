@@ -121,3 +121,11 @@ certificate from `./secrets`, and reloads itself when the copy changes.
 - With the LAN add-on: a forged `CF-Connecting-IP` from a campus machine is ignored (the client IP used
   for audit rows and rate limits is the TCP peer), TLS 1.1 is refused, HTTP redirects to HTTPS, and a
   deployed certificate is picked up without a restart.
+
+## Android staff app (T-37)
+
+- Build and install steps: `mobile/README.md` (local Gradle build, no EAS).
+- Server side: set `GOOGLE_ANDROID_CLIENT_ID` in `.env` to the Android OAuth client and restart `api`.
+- The app uses `https://<host>/m`; Cloudflare Access must keep `/m/api/*` as a Bypass (already in `ops/cloudflare/access-bypass.json`).
+- To cut off a lost phone, disable the staff user: the API checks the user is active on every mobile request, so the phone is refused at once.
+

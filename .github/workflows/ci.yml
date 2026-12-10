@@ -70,3 +70,37 @@ jobs:
 
       - name: Build images, start the stack and check health and hardening
         run: ./scripts/compose-smoke.sh
+
+  mobile:
+    name: Mobile app (typecheck, tests, Android bundle)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: 'mobile/package-lock.json'
+
+      - name: Install dependencies (lockfile enforced)
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test -- --ci
+
+      - name: Bundle the Android JavaScript (catches import and config errors)
+        env:
+          EXPO_OFFLINE: '1'
+          EXPO_PUBLIC_API_BASE: https://labsoft.example.edu/m
+          EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID: ci-placeholder.apps.googleusercontent.com
+        run: npx expo export --platform android --output-dir /tmp/expo-export

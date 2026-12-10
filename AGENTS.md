@@ -59,6 +59,7 @@ npm --prefix frontend run test
 ./ops/make-secrets.sh        # production: create ./secrets once on the server (never commit)
 docker compose up -d --build --wait   # production stack (compose.yaml, Guide 6.1)
 ./scripts/compose-smoke.sh   # production stack smoke test (throwaway secrets and volumes)
+cd mobile && npm ci && npm run typecheck && npm test   # Android staff app (T-37)
 ```
 
 ## Stack (see guide section 1.3)

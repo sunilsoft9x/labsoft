@@ -174,6 +174,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
 - [ ] **T-37 Android staff app** · Tool: Antigravity · Depends: T-36, T-14, T-15
   Guide 6.5: Expo app, `expo-auth-session` Google login, scan hub, express issue, return/settle, shelf audit (offline queue for counts only), item lookup, label PDF share. Local Android build, no paid EAS.
   Done when: on a real Android phone on campus Wi-Fi, a two-item issue and a consumable settlement succeed; issue buttons are disabled offline.
+  Note (2026-12-10): app built in `mobile/` (PR for T-37); build and Google client steps in `mobile/README.md`. Access is over the internet via `https://<host>/m` (Sunil: no campus LAN use), so test on any network.
 
 ## Phase 4: Hardening and go-live
 
