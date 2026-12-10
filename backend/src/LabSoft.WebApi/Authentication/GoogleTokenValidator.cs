@@ -16,14 +16,25 @@ public sealed class GoogleTokenValidator(
     IConfiguration configuration,
     IConfigurationManager<OpenIdConnectConfiguration> discovery) : IGoogleTokenValidator
 {
+    /// <summary>
+    /// Client IDs accepted as the token audience. compose.yaml always sets three slots (web, Android,
+    /// iOS) and leaves unused ones empty, so blank entries are skipped rather than treated as an error.
+    /// </summary>
+    public static string[] ConfiguredAudiences(IConfiguration configuration)
+    {
+        var audiences = (configuration.GetSection("Google:ClientIds").Get<string?[]>() ?? [])
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id!.Trim())
+            .ToArray();
+        return audiences.Length > 0
+            ? audiences
+            : throw new InvalidOperationException("Google:ClientIds must contain at least one client ID.");
+    }
+
     public async Task<GoogleIdentity?> ValidateAsync(string token, CancellationToken cancellationToken)
     {
-        var audiences = configuration.GetSection("Google:ClientIds").Get<string[]>() ?? [];
+        var audiences = ConfiguredAudiences(configuration);
         var hostedDomain = configuration["Authentication:GoogleHostedDomain"] ?? "chitkara.edu.in";
-        if (audiences.Length == 0 || audiences.Any(string.IsNullOrWhiteSpace))
-        {
-            throw new InvalidOperationException("Google:ClientIds must contain at least one client ID.");
-        }
 
         var metadata = await discovery.GetConfigurationAsync(cancellationToken);
         var handler = new JsonWebTokenHandler();
