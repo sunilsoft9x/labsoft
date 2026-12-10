@@ -1047,7 +1047,10 @@ public sealed class AuthenticationTests : IAsyncLifetime
         var replay = await Mutate(incharge, HttpMethod.Post, path, new { qtyReturned = 6m }, key);
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
-        Assert.Equal(await first.Content.ReadAsStringAsync(), await replay.Content.ReadAsStringAsync());
+        // Replays come from jsonb, which normalises whitespace and key order; compare as JSON, not bytes.
+        Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(
+            System.Text.Json.Nodes.JsonNode.Parse(await first.Content.ReadAsStringAsync()),
+            System.Text.Json.Nodes.JsonNode.Parse(await replay.Content.ReadAsStringAsync())));
         var duplicate = await Mutate(incharge, HttpMethod.Post, path, new { qtyReturned = 6m });
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
         Assert.Equal("line_closed", (await duplicate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());

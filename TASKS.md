@@ -72,7 +72,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   `IssueAsync` from Guide 4.4: holds check, ordered row locks, serialised units, limits, due date, ledger, outbox receipt.
   Done when: integration tests pass for single and multi-line baskets; **concurrency test** (Guide 7): 50 parallel single-unit issues against available 10 gives exactly 10 successes and 10 ledger rows; two baskets locking shared items in opposite order never surface a deadlock.
 
-- [ ] **T-15 StockService: return and consumable settlement** · Tool: Copilot · Depends: T-14 · Risk: High
+- [x] **T-15 StockService: return and consumable settlement** · Tool: Copilot · Depends: T-14 · Risk: High
   `ReturnAsync` from Guide 4.4.
   Done when: solder scenario (500 m, issue 10, settle with 6 returned) gives available 496, total 496 and the three expected ledger rows; a second settlement on the same line returns 409; returnables reject fractions; serialised unit returns to Available.
 

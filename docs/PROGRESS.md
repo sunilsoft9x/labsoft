@@ -23,3 +23,4 @@
 | 2026-12-10 | T-13 | Copilot | Added item and storage-location APIs, cost-aware typed scan resolution with lab isolation, OpenAPI docs, and PostgreSQL 18 API coverage; full fast suite passed |
 | 2026-12-10 | T-13 | Copilot | Addressed PR review: scoped scan resolution to readable labs, tested per-lab duplicate SKUs and cross-lab asset rejection, and aligned the spec and guide |
 | 2026-12-10 | T-14 | Copilot | Added hourly basket issuing, audited per-student item limits, PostgreSQL concurrency and API tests; full fast suite passed |
+| 2026-12-10 | T-15 | Copilot + Claude | Added line return and single consumable settlement with issue/item/line locks, overdue-hold clearing, return receipts, and PostgreSQL concurrency and API tests; Claude fixed the idempotent-replay assertion (jsonb compares as JSON) |
