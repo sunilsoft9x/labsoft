@@ -12,7 +12,8 @@ public sealed class CsrfMiddleware(RequestDelegate next)
             !HttpMethods.IsTrace(context.Request.Method) &&
             !context.Request.Path.Equals("/api/auth/google") &&
             !context.Request.Path.Equals("/api/auth/mobile/google") &&
-            !context.Request.Path.Equals("/api/auth/mobile/refresh"))
+            !context.Request.Path.Equals("/api/auth/mobile/refresh") &&
+            !UsesBearerToken(context))
         {
             try
             {
@@ -28,4 +29,11 @@ public sealed class CsrfMiddleware(RequestDelegate next)
 
         await next(context);
     }
+
+    // A request with a Bearer header is authenticated only by the mobile JWT scheme (the cookie is
+    // ignored), and browsers never attach that header cross-site on their own, so it cannot be a
+    // CSRF vector. Without this exemption the mobile app could not make any mutating call.
+    private static bool UsesBearerToken(HttpContext context) =>
+        context.Request.Headers.Authorization.ToString()
+            .StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase);
 }

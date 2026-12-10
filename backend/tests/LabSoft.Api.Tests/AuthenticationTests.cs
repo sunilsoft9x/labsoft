@@ -198,6 +198,16 @@ public sealed partial class AuthenticationTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.OK, meResponse.StatusCode);
         }
 
+        // Mutating calls from the app carry no antiforgery token; the bearer header replaces it.
+        using (var mutatingRequest = new HttpRequestMessage(
+            HttpMethod.Post, $"/api/stocktakes/{Guid.NewGuid()}/cancel"))
+        {
+            mutatingRequest.Headers.Add("Authorization", $"Bearer {firstAccessToken}");
+            mutatingRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+            using var mutatingResponse = await client.SendAsync(mutatingRequest);
+            Assert.Equal(HttpStatusCode.NotFound, mutatingResponse.StatusCode);
+        }
+
         await using (var db = NewOwnerContext())
         {
             var firstStoredToken = await db.RefreshTokens.SingleAsync(token =>
