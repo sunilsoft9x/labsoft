@@ -38,7 +38,7 @@ public sealed partial class AuthenticationTests
     private async Task<MatrixIds> SeedMatrixAsync()
     {
         var ids = new MatrixIds(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(),
-            Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+            Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         await using var db = NewOwnerContext();
         db.Labs.Add(new Lab
         {
@@ -79,7 +79,13 @@ public sealed partial class AuthenticationTests
         db.IssueLines.Add(new IssueLine
         {
             Id = ids.Line, IssueId = ids.OpenIssue, LabId = labId, ItemId = ids.Item,
-            AssetUnitId = ids.Asset, QuantityIssued = 1, LineStatus = IssueLineStatus.Open
+            AssetUnitId = ids.Asset, QuantityIssued = 1, QuantityIncident = 1, LineStatus = IssueLineStatus.Closed
+        });
+        db.Incidents.Add(new Incident
+        {
+            Id = ids.Incident, LabId = labId, IssueLineId = ids.Line, Type = IncidentType.Damaged,
+            Quantity = 1, Notes = "Authorization matrix incident", Status = IncidentStatus.Reported,
+            ReportedBy = observerId, ReportedAt = now
         });
         var ledger = new LedgerWriter(db);
         await ledger.ApplyAsync(item, null, StockAction.OpeningBalance, 1, 1, "Seed", ids.Item,
@@ -143,7 +149,8 @@ public sealed partial class AuthenticationTests
                     // correct denial and avoids revealing that the id exists (Guide 4.10).
                     route.Pattern.StartsWith("/api/issue-requests/", StringComparison.Ordinal) ||
                     route.Pattern.StartsWith("/api/issues/", StringComparison.Ordinal) ||
-                    route.Pattern.StartsWith("/api/issue-lines/", StringComparison.Ordinal);
+                    route.Pattern.StartsWith("/api/issue-lines/", StringComparison.Ordinal) ||
+                    route.Pattern.StartsWith("/api/incidents/", StringComparison.Ordinal);
                 var valid = allowed
                     ? response.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) &&
                         (!hidden || response.StatusCode != HttpStatusCode.NotFound) &&
@@ -169,8 +176,10 @@ public sealed partial class AuthenticationTests
                 "itemId" => ids.Item.ToString(),
                 "courseId" => ids.Course.ToString(),
                 "issueId" => issueId.ToString(),
+                "id" when pattern.StartsWith("/api/issue-lines/", StringComparison.Ordinal) => ids.Line.ToString(),
+                "id" when pattern.StartsWith("/api/incidents/", StringComparison.Ordinal) => ids.Incident.ToString(),
                 "userId" => pattern.Contains("/absence", StringComparison.Ordinal) ? staffId.ToString() : headId.ToString(),
-                "id" => pattern.Contains("/issue-lines/", StringComparison.Ordinal) ? ids.Line.ToString() : departmentId.ToString(),
+                "id" => departmentId.ToString(),
                 "code" => "LS1:I:MATRIX-ITEM",
                 _ => throw new InvalidOperationException($"Unknown route parameter: {match.Value}")
             });
@@ -199,6 +208,8 @@ public sealed partial class AuthenticationTests
         "/api/issue-requests/{issueId:guid}/handover" => new { lines = new[] { new { itemId = ids.Item, qty = 1, assetUnitId = ids.Asset } } },
         "/api/issues/{issueId:guid}/extend" => new { days = 1 },
         "/api/issue-lines/{id:guid}/return" => new { qtyReturned = 1 },
+        "/api/issue-lines/{id:guid}/incidents" => new { type = "Damaged", quantity = 1, notes = "Matrix report" },
+        "/api/incidents/{id:guid}/decision" => new { decision = "WriteOff", notes = "Matrix decision" },
         _ => null
     };
 
@@ -217,6 +228,9 @@ public sealed partial class AuthenticationTests
         Access.SettingsEditor or Access.AbsenceManager =>
             [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.Incharge],
         Access.ItemsEditor or Access.DaysApprover => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge],
+        Access.IncidentApprover => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge],
+        Access.IncidentReporter =>
+            [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge, MatrixPrincipal.Instructor, MatrixPrincipal.Attendant],
         Access.DaysRequester => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge, MatrixPrincipal.Instructor],
         // The seeded requester is the Incharge; other requesters are tested separately.
         Access.RequestCanceller => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge],
@@ -238,7 +252,8 @@ public sealed partial class AuthenticationTests
         _ => throw new ArgumentOutOfRangeException(nameof(principal))
     };
 
-    private sealed record MatrixIds(Guid Item, Guid Asset, Guid Location, Guid Course, Guid OpenIssue, Guid Line);
+    private sealed record MatrixIds(
+        Guid Item, Guid Asset, Guid Location, Guid Course, Guid OpenIssue, Guid Line, Guid Incident);
 
     private enum MatrixPrincipal
     {

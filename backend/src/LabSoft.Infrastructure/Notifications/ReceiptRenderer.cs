@@ -36,6 +36,41 @@ public sealed class ReceiptRenderer(AppDbContext db, string from, byte[] hmacKey
             return mail;
         }
 
+        if (message.Template == "IncidentReported")
+        {
+            var incidentId = message.Payload.RootElement.GetProperty("incidentId").GetGuid();
+            var incident = await (
+                from row in db.Incidents.AsNoTracking()
+                join line in db.IssueLines.AsNoTracking() on row.IssueLineId equals line.Id
+                join incidentIssue in db.Issues.AsNoTracking() on line.IssueId equals incidentIssue.Id
+                join item in db.Items.AsNoTracking() on line.ItemId equals item.Id
+                join incidentLab in db.Labs.AsNoTracking() on row.LabId equals incidentLab.Id
+                where row.Id == incidentId
+                select new
+                {
+                    row.Type,
+                    row.Quantity,
+                    row.Notes,
+                    row.ReportedAt,
+                    item.Name,
+                    item.UnitCode,
+                    LabName = incidentLab.Name,
+                    incidentIssue.ReferenceNumber
+                }).SingleAsync(cancellationToken);
+            mail.Subject = $"LabSoft incident reported for issue #{incident.ReferenceNumber}";
+            mail.Body = new TextPart("plain")
+            {
+                Text = $"Lab: {incident.LabName}{Environment.NewLine}" +
+                    $"Issue reference: {incident.ReferenceNumber}{Environment.NewLine}" +
+                    $"Item: {incident.Name}{Environment.NewLine}" +
+                    $"Type: {incident.Type}{Environment.NewLine}" +
+                    $"Quantity: {incident.Quantity.ToString("0.###", CultureInfo.InvariantCulture)} {incident.UnitCode}{Environment.NewLine}" +
+                    $"Reported: {FormatIst(incident.ReportedAt)}{Environment.NewLine}" +
+                    $"Notes: {incident.Notes}"
+            };
+            return mail;
+        }
+
         if (message.Template is not ("IssueReceipt" or "ReturnReceipt"))
             throw new InvalidOperationException($"Unknown notification template: {message.Template}");
         if (hmacKey.Length == 0) throw new InvalidOperationException("Receipt HMAC key is required.");

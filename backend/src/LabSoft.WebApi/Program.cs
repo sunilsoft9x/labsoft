@@ -280,6 +280,7 @@ if (!migrate && !seed)
     app.MapStudentEndpoints();
     app.MapInventoryEndpoints();
     app.MapIssueEndpoints();
+    app.MapIncidentEndpoints();
 }
 
 app.Run();

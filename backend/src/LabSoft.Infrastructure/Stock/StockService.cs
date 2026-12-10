@@ -16,6 +16,10 @@ public sealed record CreateIssueCommand(
     int? DurationMinutes, string? Purpose, IReadOnlyList<CreateIssueLine> Lines);
 public sealed record IssueResult(Guid Id, long ReferenceNumber, DateTime DueAt);
 public sealed record ReturnCommand(decimal QtyReturned);
+public sealed record ReportIncidentCommand(IncidentType Type, decimal Quantity, string Notes);
+public sealed record DecideIncidentCommand(IncidentDecision Decision, string? Notes);
+public sealed record IncidentResult(Guid Id, Guid IssueLineId, IncidentType Type, decimal Quantity, IncidentStatus Status);
+public sealed record IncidentDecisionResult(Guid Id, IncidentStatus Status);
 public sealed record LineResult(
     Guid Id, Guid IssueId, decimal QuantityIssued, decimal QuantityReturned,
     decimal QuantityConsumed, decimal QuantityIncident, IssueLineStatus LineStatus,
@@ -25,6 +29,8 @@ public sealed class IssueConflictException(string code, string message) : Except
 {
     public string Code { get; } = code;
 }
+
+public enum IncidentDecision { WriteOff, Recovered, Reject }
 
 public sealed class StockService(
     AppDbContext db, LabGuard guard, ICurrentUser currentUser, LedgerWriter ledger, TimeProvider clock)
@@ -270,5 +276,201 @@ public sealed class StockService(
         await db.SaveChangesAsync(cancellationToken);
         return new LineResult(line.Id, line.IssueId, line.QuantityIssued, line.QuantityReturned,
             line.QuantityConsumed, line.QuantityIncident, line.LineStatus, issue.Status, item.TotalQty, item.AvailableQty);
+    }
+
+    public async Task<IncidentResult> ReportIncidentAsync(
+        Guid lineId, ReportIncidentCommand command, IPAddress? clientIp = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Reporting an incident requires an active scoped transaction.");
+
+        var target = await db.IssueLines.AsNoTracking()
+            .Where(line => line.Id == lineId)
+            .Select(line => new { line.IssueId, line.LabId, line.ItemId })
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw new IssueConflictException("issue_line_not_found", "Issue line not found.");
+        await guard.RequireAsync(target.LabId, Perm.IncidentReport, cancellationToken);
+
+        var issue = await db.Issues
+            .FromSqlInterpolated($"SELECT * FROM issues WHERE id = {target.IssueId} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw new IssueConflictException("issue_not_found", "Issue not found.");
+        var item = await db.Items
+            .FromSqlInterpolated($"SELECT * FROM items WHERE id = {target.ItemId} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw new IssueConflictException("item_not_found", "Item not found.");
+        var line = await db.IssueLines
+            .FromSqlInterpolated($"SELECT * FROM issue_lines WHERE id = {lineId} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw new IssueConflictException("issue_line_not_found", "Issue line not found.");
+
+        if (line.LabId != target.LabId || item.LabId != target.LabId || line.ItemId != item.Id)
+            throw new IssueConflictException("invalid_issue_line", "Issue line is not valid for this laboratory.");
+        if (command.Notes is null ||
+            !Enum.IsDefined(command.Type) ||
+            command.Quantity <= 0 ||
+            command.Quantity > StockMath.Out(line) ||
+            decimal.Round(command.Quantity, 3) != command.Quantity ||
+            command.Quantity >= 1_000_000_000m)
+            throw new DomainException("Invalid incident details.");
+        if (line.LineStatus == IssueLineStatus.Closed)
+            throw new IssueConflictException("line_closed", "Issue line is already settled.");
+
+        line.QuantityIncident += command.Quantity;
+        var now = clock.GetUtcNow().UtcDateTime;
+        var incident = new Incident
+        {
+            LabId = line.LabId,
+            IssueLineId = line.Id,
+            Type = command.Type,
+            Quantity = command.Quantity,
+            Notes = command.Notes,
+            ReportedBy = currentUser.UserId,
+            ReportedAt = now
+        };
+        db.Incidents.Add(incident);
+
+        AssetUnit? asset = null;
+        if (line.AssetUnitId is Guid assetId)
+        {
+            asset = await db.AssetUnits
+                .FromSqlInterpolated($"SELECT * FROM asset_units WHERE id = {assetId} FOR UPDATE")
+                .SingleOrDefaultAsync(cancellationToken)
+                ?? throw new IssueConflictException("invalid_asset", "Asset unit not found.");
+            if (asset.ItemId != item.Id || asset.LabId != target.LabId ||
+                asset.Status != AssetUnitStatus.Issued)
+                throw new IssueConflictException("invalid_asset", "Asset is not issued for this line.");
+            asset.Status = AssetUnitStatus.UnderRepair;
+        }
+
+        await ledger.ApplyAsync(item, asset, StockAction.IncidentReported, 0, 0,
+            "incident", incident.Id, issue.DepartmentId, currentUser.UserId, clientIp,
+            cancellationToken: cancellationToken);
+        if (StockMath.Out(line) == 0)
+            line.LineStatus = IssueLineStatus.Closed;
+        await RecomputeIssueAsync(issue, now, cancellationToken);
+
+        var department = await db.Departments.AsNoTracking()
+            .Where(candidate => candidate.Id == issue.DepartmentId)
+            .Select(candidate => new { candidate.HodEmail, candidate.WriteoffEscalationValue })
+            .SingleAsync(cancellationToken);
+        var cc = department.HodEmail is not null &&
+                 department.WriteoffEscalationValue is decimal threshold &&
+                 command.Quantity * item.AverageUnitCost > threshold
+            ? new[] { department.HodEmail }
+            : [];
+        var inchargeEmails = await (
+            from role in db.StaffLabRoles.AsNoTracking()
+            join user in db.StaffUsers.AsNoTracking() on role.UserId equals user.Id
+            where role.LabId == line.LabId && role.Role == LabRole.LabIncharge && user.IsActive
+            select user.Email).Distinct().ToListAsync(cancellationToken);
+        var outbox = new Outbox(db);
+        foreach (var address in inchargeEmails)
+        {
+            var ccAddresses = cc.Where(ccAddress =>
+                !string.Equals(ccAddress, address, StringComparison.OrdinalIgnoreCase)).ToArray();
+            await outbox.EnqueueIncidentReportedAsync(
+                $"incident:{incident.Id}:{address}", address, incident.Id, ccAddresses, cancellationToken);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        return new IncidentResult(incident.Id, incident.IssueLineId, incident.Type,
+            incident.Quantity, incident.Status);
+    }
+
+    public async Task<IncidentDecisionResult> DecideIncidentAsync(
+        Guid incidentId, DecideIncidentCommand command, IPAddress? clientIp = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Deciding an incident requires an active scoped transaction.");
+        if (!Enum.IsDefined(command.Decision))
+            throw new DomainException("Invalid incident decision.");
+
+        var incident = await db.Incidents
+            .FromSqlInterpolated($"SELECT * FROM incidents WHERE id = {incidentId} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw new IssueConflictException("incident_not_found", "Incident not found.");
+        await guard.RequireAsync(incident.LabId, Perm.IncidentApprove, cancellationToken);
+        if (incident.Status != IncidentStatus.Reported)
+            throw new IssueConflictException("incident_already_decided", "Incident has already been decided.");
+        if (incident.ReportedBy == currentUser.UserId)
+            throw new IssueConflictException("reporter_cannot_decide", "Reporter cannot decide their own incident.");
+
+        var target = await db.IssueLines.AsNoTracking()
+            .Where(line => line.Id == incident.IssueLineId)
+            .Select(line => new { line.IssueId, line.ItemId, line.LabId })
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw new IssueConflictException("issue_line_not_found", "Issue line not found.");
+        var issue = await db.Issues
+            .FromSqlInterpolated($"SELECT * FROM issues WHERE id = {target.IssueId} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw new IssueConflictException("issue_not_found", "Issue not found.");
+        var item = await db.Items
+            .FromSqlInterpolated($"SELECT * FROM items WHERE id = {target.ItemId} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw new IssueConflictException("item_not_found", "Item not found.");
+        var line = await db.IssueLines
+            .FromSqlInterpolated($"SELECT * FROM issue_lines WHERE id = {incident.IssueLineId} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw new IssueConflictException("issue_line_not_found", "Issue line not found.");
+        if (incident.LabId != target.LabId || line.ItemId != item.Id || item.LabId != target.LabId)
+            throw new IssueConflictException("invalid_incident", "Incident is not valid for this laboratory.");
+
+        AssetUnit? asset = null;
+        if (line.AssetUnitId is Guid assetId)
+        {
+            asset = await db.AssetUnits
+                .FromSqlInterpolated($"SELECT * FROM asset_units WHERE id = {assetId} FOR UPDATE")
+                .SingleOrDefaultAsync(cancellationToken)
+                ?? throw new IssueConflictException("invalid_asset", "Asset unit not found.");
+            if (asset.ItemId != item.Id || asset.LabId != target.LabId)
+                throw new IssueConflictException("invalid_asset", "Asset is not valid for this issue line.");
+        }
+
+        switch (command.Decision)
+        {
+            case IncidentDecision.WriteOff:
+                await ledger.ApplyAsync(item, asset, StockAction.WriteOff, -incident.Quantity, 0,
+                    "incident", incident.Id, issue.DepartmentId, currentUser.UserId, clientIp,
+                    cancellationToken: cancellationToken);
+                if (asset is not null) asset.Status = AssetUnitStatus.WrittenOff;
+                incident.Status = IncidentStatus.WrittenOff;
+                break;
+            case IncidentDecision.Recovered:
+                line.QuantityIncident -= incident.Quantity;
+                line.QuantityReturned += incident.Quantity;
+                await ledger.ApplyAsync(item, asset, StockAction.IncidentRecovered, 0, incident.Quantity,
+                    "incident", incident.Id, issue.DepartmentId, currentUser.UserId, clientIp,
+                    cancellationToken: cancellationToken);
+                if (asset is not null) asset.Status = AssetUnitStatus.Available;
+                incident.Status = IncidentStatus.Recovered;
+                break;
+            case IncidentDecision.Reject:
+                line.QuantityIncident -= incident.Quantity;
+                line.LineStatus = IssueLineStatus.Open;
+                if (asset is not null) asset.Status = AssetUnitStatus.Issued;
+                incident.Status = IncidentStatus.Rejected;
+                break;
+            default:
+                throw new DomainException("Invalid incident decision.");
+        }
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        incident.DecidedBy = currentUser.UserId;
+        incident.DecidedAt = now;
+        incident.DecisionNotes = command.Notes;
+        await RecomputeIssueAsync(issue, now, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        return new IncidentDecisionResult(incident.Id, incident.Status);
+    }
+
+    private async Task RecomputeIssueAsync(Issue issue, DateTime now, CancellationToken cancellationToken)
+    {
+        var lines = await db.IssueLines.Where(line => line.IssueId == issue.Id)
+            .ToListAsync(cancellationToken);
+        issue.Status = IssueStateMachine.Recompute(issue, lines);
+        issue.ClosedAt = issue.Status == IssueStatus.Closed ? now : null;
     }
 }

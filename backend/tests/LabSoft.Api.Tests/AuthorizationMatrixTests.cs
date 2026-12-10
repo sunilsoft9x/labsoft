@@ -64,7 +64,9 @@ public sealed class AuthorizationMatrixTests(WebApplicationFactory<Program> fact
         new("POST", "/api/labs/{labId:guid}/locations", Access.ItemsEditor),
         new("GET", "/api/labs/{labId:guid}/issues", Access.LabReader),
         new("POST", "/api/labs/{labId:guid}/issues", Access.HourlyIssuer),
-        new("POST", "/api/issue-lines/{id:guid}/return", Access.ReturnProcessor)
+        new("POST", "/api/issue-lines/{id:guid}/return", Access.ReturnProcessor),
+        new("POST", "/api/issue-lines/{id:guid}/incidents", Access.IncidentReporter),
+        new("POST", "/api/incidents/{id:guid}/decision", Access.IncidentApprover)
     ];
 
     [Fact]
@@ -153,6 +155,8 @@ public sealed class AuthorizationMatrixTests(WebApplicationFactory<Program> fact
         DaysApprover,
         DaysRequester,
         RequestCanceller,
-        AbsenceManager
+        AbsenceManager,
+        IncidentReporter,
+        IncidentApprover
     }
 }

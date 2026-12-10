@@ -18,4 +18,20 @@ public sealed class Outbox(AppDbContext db)
             ON CONFLICT (dedupe_key) DO NOTHING
             """, cancellationToken);
     }
+
+    public async Task EnqueueIncidentReportedAsync(
+        string dedupeKey, string to, Guid incidentId, IReadOnlyCollection<string> ccAddresses,
+        CancellationToken cancellationToken = default)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Enqueueing mail requires an active transaction.");
+
+        var id = Guid.CreateVersion7();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO notification_outbox (id, dedupe_key, template, to_addr, cc_addrs, payload)
+            VALUES ({id}, {dedupeKey}, 'IncidentReported', {to}, {ccAddresses.ToArray()},
+                    jsonb_build_object('incidentId', {incidentId}))
+            ON CONFLICT (dedupe_key) DO NOTHING
+            """, cancellationToken);
+    }
 }
