@@ -36,6 +36,21 @@ X-CSRF-TOKEN: <request-token>
 @assetUnitId = 00000000-0000-0000-0000-000000000012
 @serialAssetUnitId = 00000000-0000-0000-0000-000000000015
 @stocktakeId = 00000000-0000-0000-0000-000000000013
+@exportJobId = 00000000-0000-0000-0000-000000000016
+
+### Preview a semester stock register
+GET {{baseUrl}}/api/reports/stock-register?labId={{labId}}&session=Odd&academicYear=2026-27
+
+### Queue a consumption export (requires reports.export)
+POST {{baseUrl}}/api/reports/consumption/exports
+X-CSRF-TOKEN: {{csrf}}
+Idempotency-Key: report-export-1
+Content-Type: application/json
+
+{ "format": "xlsx", "filters": { "labId": "{{labId}}", "courseId": "{{courseId}}", "session": "Odd", "academicYear": "2026-27" } }
+
+### Check the requester's export status or download its completed file
+GET {{baseUrl}}/api/exports/{{exportJobId}}
 
 ### Transfer shelf stock
 POST {{baseUrl}}/api/transfers

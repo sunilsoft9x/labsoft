@@ -337,6 +337,7 @@ public sealed class StockLedgerEntry
     public decimal DeltaAvailable { get; set; }
     public decimal TotalAfter { get; set; }
     public decimal AvailableAfter { get; set; }
+    public decimal? AvgCostAfter { get; set; }
     public string ReferenceType { get; set; } = string.Empty;
     public Guid ReferenceId { get; set; }
     public Guid? ActorId { get; set; }
@@ -345,6 +346,21 @@ public sealed class StockLedgerEntry
     public DateTime CreatedAt { get; set; }
     public byte[] PreviousHash { get; set; } = [];
     public byte[] RowHash { get; set; } = [];
+}
+
+public sealed class ReportExportJob
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public Guid OwnerId { get; set; }
+    public string ReportType { get; set; } = string.Empty;
+    public string Format { get; set; } = string.Empty;
+    public string FiltersJson { get; set; } = string.Empty;
+    public Guid[] LabIds { get; set; } = [];
+    public Guid[] CostLabIds { get; set; } = [];
+    public string Status { get; set; } = "Pending";
+    public DateTime CreatedAt { get; set; }
+    public DateTime? CompletedAt { get; set; }
+    public byte[]? FileContents { get; set; }
 }
 
 public sealed class AdminAuditLogEntry

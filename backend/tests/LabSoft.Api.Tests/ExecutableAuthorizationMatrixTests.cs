@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using LabSoft.Domain;
 using LabSoft.Domain.Entities;
 using LabSoft.Infrastructure.Ledger;
+using LabSoft.Infrastructure.Reports;
 using LabSoft.WebApi.Authentication;
 using Microsoft.EntityFrameworkCore;
 using static LabSoft.Api.Tests.AuthorizationMatrixTests;
@@ -39,7 +40,7 @@ public sealed partial class AuthenticationTests
     {
         var ids = new MatrixIds(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(),
             Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(),
-            Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+            Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         await using var db = NewOwnerContext();
         db.Labs.Add(new Lab
         {
@@ -117,6 +118,11 @@ public sealed partial class AuthenticationTests
             CountedBy = instructorId,
             CountedAt = now
         });
+        db.ReportExportJobs.Add(new ReportExportJob
+        {
+            Id = ids.ExportJob, OwnerId = staffId, ReportType = "stock-register", Format = "pdf",
+            FiltersJson = "{}", LabIds = [labId], CostLabIds = [labId]
+        });
         db.StocktakeLines.Add(new StocktakeLine
         {
             StocktakeId = ids.Stocktake,
@@ -193,6 +199,7 @@ public sealed partial class AuthenticationTests
                     route.Pattern.StartsWith("/api/incidents/", StringComparison.Ordinal) ||
                     route.Pattern.StartsWith("/api/purchase-orders/", StringComparison.Ordinal) ||
                     route.Pattern.StartsWith("/api/stocktakes/", StringComparison.Ordinal) ||
+                    route.Pattern.StartsWith("/api/exports/", StringComparison.Ordinal) ||
                     route.Pattern.Equals("/api/transfers", StringComparison.Ordinal) ||
                     route.Pattern.Equals("/api/labels", StringComparison.Ordinal);
                 var valid = allowed
@@ -215,6 +222,8 @@ public sealed partial class AuthenticationTests
             match.Groups[1].Value switch
             {
                 "documentName" => "v1",
+                "type" => "stock-register",
+                "jobId" => ids.ExportJob.ToString(),
                 "labId" => labId.ToString(),
                 "targetLabId" => transferLabId.ToString(),
                 "departmentId" => departmentId.ToString(),
@@ -258,6 +267,7 @@ public sealed partial class AuthenticationTests
         "/api/transfers" => new { fromItemId = ids.Item, toLabId = transferLabId, assetUnitId = ids.Asset, reason = "Matrix transfer" },
         "/api/labs/{labId:guid}/items/{itemId:guid}/shelf-writeoffs" => new { qty = 1, assetUnitIds = new[] { ids.Asset }, reason = "Matrix writeoff" },
         "/api/labels" => new { itemIds = new[] { ids.Item }, format = "50x25" },
+        "/api/reports/{type}/exports" => new { filters = new { labId }, format = "pdf" },
         "/api/labs/{labId:guid}/issues" => new { studentId, courseId = ids.Course, identificationMethod = "RollNoTyped", lines = new[] { new { itemId = ids.Item, qty = 1, assetUnitId = ids.Asset } } },
         "/api/labs/{labId:guid}/issue-requests" => new { studentId, identificationMethod = "RollNoTyped", durationDays = 1, lines = new[] { new { itemId = ids.Item, qty = 1 } } },
         "/api/issue-requests/{issueId:guid}" => new { durationDays = 1, lines = new[] { new { itemId = ids.Item, qty = 1 } } },
@@ -286,6 +296,8 @@ public sealed partial class AuthenticationTests
             MatrixPrincipal.Incharge, MatrixPrincipal.Instructor, MatrixPrincipal.Attendant, MatrixPrincipal.ForeignLabStaff],
         Access.Student => [MatrixPrincipal.Student],
         Access.SuperAdmin => [MatrixPrincipal.SuperAdmin],
+        Access.ReportsExporter => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.Incharge],
+        Access.ExportOwner => [MatrixPrincipal.Incharge],
         Access.DepartmentManager or Access.DepartmentLabManager or Access.LabsManager =>
             [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn],
         Access.DepartmentLabReader or Access.LabReader =>
@@ -327,7 +339,7 @@ public sealed partial class AuthenticationTests
 
     private sealed record MatrixIds(
         Guid Item, Guid Asset, Guid Location, Guid Course, Guid OpenIssue, Guid Line, Guid Incident,
-        Guid PurchaseOrder, Guid PurchaseOrderLine, Guid Stocktake);
+        Guid PurchaseOrder, Guid PurchaseOrderLine, Guid Stocktake, Guid ExportJob);
 
     private enum MatrixPrincipal
     {

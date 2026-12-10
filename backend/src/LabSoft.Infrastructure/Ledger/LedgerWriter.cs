@@ -65,6 +65,7 @@ public sealed class LedgerWriter(AppDbContext db)
             DeltaAvailable = deltaAvailable,
             TotalAfter = totalAfter,
             AvailableAfter = availableAfter,
+            AvgCostAfter = item.AverageUnitCost,
             ReferenceType = referenceType,
             ReferenceId = referenceId,
             ActorId = actorId,

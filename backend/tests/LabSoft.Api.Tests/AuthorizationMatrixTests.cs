@@ -76,6 +76,9 @@ public sealed class AuthorizationMatrixTests(WebApplicationFactory<Program> fact
         new("GET", "/api/labs/{labId:guid}/locations", Access.LabReader),
         new("POST", "/api/labs/{labId:guid}/locations", Access.ItemsEditor),
         new("POST", "/api/labels", Access.ItemsEditor),
+        new("GET", "/api/reports/{type}", Access.Staff),
+        new("POST", "/api/reports/{type}/exports", Access.ReportsExporter),
+        new("GET", "/api/exports/{jobId:guid}", Access.ExportOwner),
         new("GET", "/api/labs/{labId:guid}/issues", Access.LabReader),
         new("POST", "/api/labs/{labId:guid}/issues", Access.HourlyIssuer),
         new("POST", "/api/issue-lines/{id:guid}/return", Access.ReturnProcessor),
@@ -152,6 +155,8 @@ public sealed class AuthorizationMatrixTests(WebApplicationFactory<Program> fact
     internal enum Access
     {
         Unspecified,
+        ReportsExporter,
+        ExportOwner,
         Public,
         AnyIdentity,
         Staff,
