@@ -1007,6 +1007,61 @@ public sealed class AuthenticationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ReturnSettlement_EnforcesPermissionAndRejectsSecondSettlement()
+    {
+        var itemId = Guid.CreateVersion7();
+        await using (var db = NewOwnerContext())
+        {
+            db.Units.Add(new Unit { Code = "m", Label = "Metres", AllowsFraction = true });
+            var item = new Item
+            {
+                Id = itemId, LabId = labId, Sku = "RETURN-SOLDER", Name = "Solder",
+                Category = "Test", Kind = ItemKind.Consumable, Tracking = ItemTracking.Bulk, UnitCode = "m"
+            };
+            db.Items.Add(item);
+            await db.SaveChangesAsync();
+            await new LedgerWriter(db).ApplyAsync(item, null, StockAction.OpeningBalance,
+                500, 500, "test", Guid.NewGuid(), departmentId);
+            await db.SaveChangesAsync();
+        }
+        using var incharge = CreateClient();
+        using var head = CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await Login(incharge, IssueToken())).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Login(head,
+            IssueToken(email: "head@chitkara.edu.in", subject: "head-subject"))).StatusCode);
+        var issueResponse = await Mutate(incharge, HttpMethod.Post, $"/api/labs/{labId}/issues", new
+        {
+            studentId, identificationMethod = "RollNoTyped",
+            lines = new[] { new { itemId, qty = 10m, assetUnitId = (Guid?)null } }
+        });
+        Assert.Equal(HttpStatusCode.Created, issueResponse.StatusCode);
+        var issueId = (await issueResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Guid lineId;
+        await using (var db = NewOwnerContext())
+            lineId = await db.IssueLines.Where(l => l.IssueId == issueId).Select(l => l.Id).SingleAsync();
+        var path = $"/api/issue-lines/{lineId}/return";
+        Assert.Equal(HttpStatusCode.Forbidden, (await Mutate(head, HttpMethod.Post, path, new { qtyReturned = 6m })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Mutate(incharge, HttpMethod.Post, path, new { })).StatusCode);
+        var key = Guid.NewGuid().ToString();
+        var first = await Mutate(incharge, HttpMethod.Post, path, new { qtyReturned = 6m }, key);
+        var replay = await Mutate(incharge, HttpMethod.Post, path, new { qtyReturned = 6m }, key);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        // Replays come from jsonb, which normalises whitespace and key order; compare as JSON, not bytes.
+        Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(
+            System.Text.Json.Nodes.JsonNode.Parse(await first.Content.ReadAsStringAsync()),
+            System.Text.Json.Nodes.JsonNode.Parse(await replay.Content.ReadAsStringAsync())));
+        var duplicate = await Mutate(incharge, HttpMethod.Post, path, new { qtyReturned = 6m });
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        Assert.Equal("line_closed", (await duplicate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
+        await using var verify = NewOwnerContext();
+        var saved = await verify.Items.SingleAsync(i => i.Id == itemId);
+        Assert.Equal(496m, saved.TotalQty);
+        Assert.Equal(496m, saved.AvailableQty);
+        Assert.Equal(3, await verify.StockLedger.CountAsync(l => l.ItemId == itemId && l.Action != StockAction.OpeningBalance));
+    }
+
+    [Fact]
     public async Task ItemLimit_RejectsInvalidValuesAndCanBeCleared()
     {
         await using (var db = NewOwnerContext())
