@@ -2,9 +2,9 @@
 #   ./ops/make-secrets.sh          # once; writes ./secrets (never commit it)
 #   cp .env.example .env           # then fill in the client ids and LAN address
 #   docker compose up -d --build --wait
-# Optional profiles (need the Cloudflare tokens in ./secrets, see docs/runbook.md):
-#   docker compose --profile certs up -d    # certbot: Let's Encrypt DNS-01 certificate (T-33)
-#   docker compose --profile tunnel up -d   # cloudflared: Cloudflare Tunnel (T-34)
+# Access is through the Cloudflare Tunnel only (no host port is published). Optional parts:
+#   docker compose --profile tunnel up -d                   # cloudflared (T-34), needs the tunnel token
+#   docker compose -f compose.yaml -f compose.lan.yaml ...  # campus LAN listener, off by default (T-33)
 name: labsoft
 
 x-api-image: &api-image
@@ -104,14 +104,10 @@ services:
     security_opt: ["no-new-privileges:true"]
     environment:
       LABSOFT_HOSTNAME: ${LABSOFT_HOSTNAME:-labsoft.chitkara.edu.in}
-      CERT_CHECK_SECONDS: ${CERT_CHECK_SECONDS:-3600}
-    ports:
-      # LAN interface only (Spec 7.4). 8081, the tunnel listener, is never published.
-      - "${LAN_BIND_IP:-127.0.0.1}:${LAN_HTTPS_PORT:-443}:8443"
-      - "${LAN_BIND_IP:-127.0.0.1}:${LAN_HTTP_PORT:-80}:8080"
-    secrets: [tls_bootstrap_crt, tls_bootstrap_key]
-    volumes:
-      - certs:/etc/letsencrypt:ro
+      # LabSoft is served through the Cloudflare Tunnel only, so nginx publishes no host port and only
+      # cloudflared reaches its tunnel listener (8081). The campus LAN listener is an opt-in add-on:
+      #   docker compose -f compose.yaml -f compose.lan.yaml up -d
+      LAN_LISTENER: "off"
     depends_on:
       api: { condition: service_healthy }
     networks:
@@ -128,21 +124,6 @@ services:
     networks: [internal]
     restart: unless-stopped
 
-  certbot:
-    profiles: [certs]
-    image: certbot/dns-cloudflare:v5.11.0
-    entrypoint: ["/bin/sh", "/opt/labsoft/run.sh"]
-    environment:
-      LABSOFT_HOSTNAME: ${LABSOFT_HOSTNAME:-labsoft.chitkara.edu.in}
-      LETSENCRYPT_EMAIL: ${LETSENCRYPT_EMAIL:-}
-      LETSENCRYPT_STAGING: ${LETSENCRYPT_STAGING:-0}
-    secrets: [cf_dns_api]
-    volumes:
-      - certs:/etc/letsencrypt
-      - ./ops/certbot:/opt/labsoft:ro
-    networks: [internal]
-    restart: unless-stopped
-
 networks:
   internal:
     ipam:
@@ -151,7 +132,6 @@ networks:
 
 volumes:
   pgdata: {}
-  certs: {}
   dpkeys: {}
 
 secrets:
@@ -169,9 +149,3 @@ secrets:
     file: ${SECRETS_DIR:-./secrets}/receipt_hmac_key
   cf_tunnel_token:
     file: ${SECRETS_DIR:-./secrets}/cf_tunnel_token
-  cf_dns_api:
-    file: ${SECRETS_DIR:-./secrets}/cf_dns_api.ini
-  tls_bootstrap_crt:
-    file: ${SECRETS_DIR:-./secrets}/tls_bootstrap_crt
-  tls_bootstrap_key:
-    file: ${SECRETS_DIR:-./secrets}/tls_bootstrap_key

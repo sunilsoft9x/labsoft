@@ -92,4 +92,4 @@ Every external package and tool used by LabSoft must use an approved open-source
 | `node` | `22.24.0-bookworm-slim` | MIT | Build stage for the SPA (not shipped) |
 | `nginx` | `1.30.9-alpine` | BSD-2-Clause | Web image: static SPA and reverse proxy |
 | `cloudflare/cloudflared` | `2026.12.0` | Apache-2.0 | Cloudflare Tunnel connector (free plan, `tunnel` profile) |
-| `certbot/dns-cloudflare` | `v5.11.0` | Apache-2.0 | Let's Encrypt DNS-01 issue and renewal (`certs` profile) |
+| `certbot/dns-cloudflare` | `v5.11.0` | Apache-2.0 | Let's Encrypt DNS-01 issue and renewal (`certs` profile of the optional `compose.lan.yaml`) |

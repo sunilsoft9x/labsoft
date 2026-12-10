@@ -3,24 +3,38 @@
 Server-side steps that cannot live in code. Run every command from the repository root on the server.
 Times are IST unless stated. Each section names the task that introduced it.
 
+**Access model (decided 2026-12-10):** LabSoft is reached only through the internet, via the Cloudflare
+Tunnel, from campus and from outside alike. The default stack publishes no host port. The campus LAN
+listener (`compose.lan.yaml`) still exists as an option but is off by default; the sections marked
+"optional LAN listener" apply only if it is ever enabled.
+
 ## First start (T-32)
 
 1. Install Docker Engine with the Compose plugin.
-2. `cp .env.example .env` and fill in the Google client ids, `LABSOFT_HOSTNAME`, `LAN_BIND_IP`
-   (the server's campus address) and `LETSENCRYPT_EMAIL`.
-3. `./ops/make-secrets.sh`. This creates `./secrets` (mode 0700): database passwords, keys, and a 30-day
-   self-signed bootstrap certificate. It never overwrites an existing file. Never commit `./secrets`.
+2. `cp .env.example .env` and fill in the Google client ids and `LABSOFT_HOSTNAME`.
+3. `./ops/make-secrets.sh`. This creates `./secrets` (mode 0700): database passwords and keys (plus a
+   self-signed certificate used only by the optional LAN listener). It never overwrites an existing
+   file. Never commit `./secrets`.
 4. `docker compose up -d --build --wait`. The stack is up when every service shows `healthy`.
-5. Check: `curl -k --resolve "$LABSOFT_HOSTNAME:443:$LAN_BIND_IP" "https://$LABSOFT_HOSTNAME/health/ready"`
-   returns 200 and `"status":"Healthy"`.
+5. Check from the server: `docker compose exec api bash -c 'exec 3<>/dev/tcp/nginx/8081; printf "GET /health/ready HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n" >&3; cat <&3'`
+   shows `200` and `"status":"Healthy"`. Public access comes with the tunnel (T-34).
 
-## Campus DNS (T-33)
+## Optional LAN listener: enabling it (T-33)
+
+Off by default. To enable: set `LAN_BIND_IP` (and `LETSENCRYPT_EMAIL`) in `.env`, then always pass both
+files: `docker compose -f compose.yaml -f compose.lan.yaml up -d --wait`. To disable again, run
+`docker compose up -d` with `compose.yaml` alone.
+
+## Optional LAN listener: campus DNS (T-33)
 
 Ask campus IT for an internal DNS A record: `labsoft.chitkara.edu.in -> <LAN_BIND_IP>`. Outside campus the
 same name resolves through Cloudflare to the tunnel (T-34). The same URL, cookies and Google sign-in origin
 then work on both paths (Spec 7.1).
 
-## Let's Encrypt certificate, DNS-01 through Cloudflare (T-33)
+## Optional LAN listener: Let's Encrypt certificate, DNS-01 through Cloudflare (T-33)
+
+Not needed for tunnel-only use: Cloudflare serves the public certificate. In the commands below,
+`docker compose` means `docker compose -f compose.yaml -f compose.lan.yaml`.
 
 Needs the `chitkara.edu.in` zone (or a delegated subzone) on Cloudflare, free plan. No inbound port 80.
 
@@ -50,8 +64,9 @@ certificate from `./secrets`, and reloads itself when the copy changes.
 
 ## Listener checks (T-33)
 
-- A forged `CF-Connecting-IP` from a campus machine is ignored: the API's client IP (audit rows, rate
-  limits) is the TCP peer that nginx sees. `scripts/compose-smoke.sh` checks this, and the tunnel listener's
-  `/hangfire` 404, on every CI run.
-- Port 8081 (tunnel listener) is never published on the host; only `cloudflared` on the compose network
-  reaches it.
+`scripts/compose-smoke.sh` checks these on every CI run:
+- Default stack: no host port is published; the tunnel listener (8081) is reachable only on the compose
+  network, returns 404 for `/hangfire`, and the API's client IP is Cloudflare's `CF-Connecting-IP`.
+- With the LAN add-on: a forged `CF-Connecting-IP` from a campus machine is ignored (the client IP used
+  for audit rows and rate limits is the TCP peer), TLS 1.1 is refused, HTTP redirects to HTTPS, and a
+  deployed certificate is picked up without a restart.

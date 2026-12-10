@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1
 # LabSoft web image: nginx + the built SPA (Guide 6.1, 6.2). Build from the repository root:
 #   docker build -f nginx/Dockerfile -t labsoft-web:<version> .
-# nginx runs as the unprivileged "nginx" user (uid 101), so it listens on ports above 1024;
-# compose maps the host's LAN ports 443 -> 8443 and 80 -> 8080. 8081 is the tunnel listener.
+# nginx runs as the unprivileged "nginx" user (uid 101), so it listens on ports above 1024.
+# 8081 is the tunnel listener (cloudflared only). The optional LAN listener (8443, plus the 8080
+# redirect) is off by default and is published only by compose.lan.yaml.
 
 FROM node:22.24.0-bookworm-slim AS spa
 WORKDIR /src/frontend
@@ -23,6 +24,7 @@ RUN rm -f /etc/nginx/conf.d/*.conf /docker-entrypoint.d/*.sh /docker-entrypoint.
 COPY nginx/nginx.conf /etc/nginx/nginx.conf
 COPY nginx/snippets/ /etc/nginx/snippets/
 COPY nginx/conf.d/ /etc/nginx/conf.d/
+COPY nginx/optional/ /etc/nginx/optional/
 COPY --chmod=0755 nginx/entrypoint.sh /usr/local/bin/labsoft-nginx-entrypoint.sh
 COPY --from=spa /src/frontend/dist/ /usr/share/nginx/html/
 # Syntax check with the throwaway certificate, removed again in the same layer.

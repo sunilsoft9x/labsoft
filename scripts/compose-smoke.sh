@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Production compose smoke test (T-32, T-33). Starts the stack on a clean Docker host with throwaway
-# secrets and volumes under its own compose project name, checks health, hardening and the nginx
-# listeners, and removes everything on exit.
+# secrets and volumes under its own compose project name, and removes everything on exit.
+#   Phase A, default stack: tunnel-only (no host port published), health, hardening, tunnel listener.
+#   Phase B, with the optional compose.lan.yaml add-on: LAN TLS listener, forged headers, certificates.
 #
 #   ./scripts/compose-smoke.sh                    # builds both images, then runs the checks
 #   SMOKE_NO_BUILD=1 ./scripts/compose-smoke.sh   # reuse labsoft-api:smoke / labsoft-web:smoke
@@ -24,7 +25,8 @@ export SMTP_HOST="localhost"
 HOST="$LABSOFT_HOSTNAME"
 BASE="https://$HOST:$LAN_HTTPS_PORT"
 RESOLVE=(--resolve "$HOST:$LAN_HTTPS_PORT:127.0.0.1")
-compose() { docker compose -f "$ROOT_DIR/compose.yaml" --env-file /dev/null "$@"; }
+FILES=(-f "$ROOT_DIR/compose.yaml")
+compose() { docker compose "${FILES[@]}" --env-file /dev/null "$@"; }
 lan() { curl --noproxy '*' -sS -k "${RESOLVE[@]}" "$@"; }   # -k only while the bootstrap certificate is in use
 
 cleanup() {
@@ -63,44 +65,32 @@ if [[ "${SMOKE_NO_BUILD:-}" != "1" ]]; then
 fi
 
 compose up -d --wait --wait-timeout 300
-pass "stack reached healthy state"
+pass "default stack reached healthy state"
 
-# 1. Readiness through the LAN TLS listener.
-code="$(lan -o "$WORK/ready.json" -w '%{http_code}' "$BASE/health/ready")"
-[[ "$code" == "200" ]] || fail "/health/ready returned $code: $(cat "$WORK/ready.json")"
-grep -q '"status":"Healthy"' "$WORK/ready.json" || fail "/health/ready not Healthy: $(cat "$WORK/ready.json")"
-pass "/health/ready is 200 Healthy over LAN TLS"
-
-# 2. SPA, security headers, TLS policy, HTTP redirect.
-headers="$(lan -D - -o "$WORK/index.html" "$BASE/")"
-grep -qi '^HTTP/2 200' <<<"$headers" || fail "SPA root did not return 200 over HTTP/2"
-for h in content-security-policy strict-transport-security 'x-content-type-options: nosniff' 'x-frame-options: deny'; do
-  grep -qi "^$h" <<<"$headers" || fail "header missing: $h"
+# ---------------- Phase A: default, internet-only through the tunnel listener ----------------
+for svc in postgres api nginx; do
+  id="$(compose ps -q "$svc")"
+  published="$(docker inspect -f '{{range $p, $b := .NetworkSettings.Ports}}{{if $b}}{{$p}} {{end}}{{end}}' "$id")"
+  [[ -z "$published" ]] || fail "$svc publishes host ports by default: $published"
 done
-grep -q '<div id="root">' "$WORK/index.html" || fail "index.html is not the SPA"
-asset="$(grep -o '/assets/[^"]*\.js' "$WORK/index.html" | head -n1)"
-asset_headers="$(lan -D - -o /dev/null "$BASE$asset")"
-grep -qi '^cache-control: public, immutable' <<<"$asset_headers" || fail "assets not cached immutable"
-grep -qi '^content-security-policy' <<<"$asset_headers" || fail "assets lost the security headers"
-[[ "$(lan -o /dev/null -w '%{http_code}' "$BASE/desk")" == "200" ]] || fail "SPA fallback route failed"
-if lan --tls-max 1.1 -o /dev/null "$BASE/" 2>/dev/null; then fail "TLS 1.1 accepted"; fi
-redirect="$(curl --noproxy '*' -s -o /dev/null -w '%{http_code} %{redirect_url}' -H "Host: $HOST" "http://127.0.0.1:$LAN_HTTP_PORT/desk?x=1")"
-[[ "$redirect" == "301 https://$HOST/desk?x=1" ]] || fail "HTTP did not redirect to HTTPS: $redirect"
-pass "SPA over TLS 1.2+ with security headers; HTTP redirects to HTTPS"
+nginx_id="$(compose ps -q nginx)"
+if from_network nginx 8443 "GET / HTTP/1.1" "Host: $HOST" >/dev/null 2>&1; then fail "LAN listener is on by default"; fi
+code="$(from_network nginx 8080 "GET /desk HTTP/1.1" "Host: $HOST" | status_of)"
+[[ "$code" == "404" ]] || fail "port 8080 should only serve the health probe by default, got $code"
+pass "default stack publishes no host port; LAN listener off"
 
-# 3. Forged client identity on the LAN is ignored. Audit rows and the auth rate limiter both use the
-#    client IP the API derives from nginx's X-Forwarded-For, so 11 sign-in attempts that each forge a
-#    different CF-Connecting-IP / X-Forwarded-For must share one 10-per-minute bucket.
-for i in $(seq 1 11); do
-  lan -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' \
-    -H "CF-Connecting-IP: 203.0.113.$i" -H "X-Forwarded-For: 198.51.100.$i" -H 'X-LabSoft-Via: tunnel' \
-    --data '{}' "$BASE/api/auth/google"
-done > "$WORK/lan-codes"
-[[ "$(tail -n1 "$WORK/lan-codes")" == "429" ]] || fail "forged LAN headers changed the client IP: $(tr '\n' ' ' < "$WORK/lan-codes")"
-! head -n10 "$WORK/lan-codes" | grep -q 429 || fail "rate limit hit too early"
-pass "forged CF-Connecting-IP / X-Forwarded-For on the LAN are ignored"
+ready="$(from_network nginx 8081 "GET /health/ready HTTP/1.1" "Host: $HOST")"
+[[ "$(status_of <<<"$ready")" == "200" ]] || fail "/health/ready via tunnel listener: $ready"
+grep -q '"status":"Healthy"' <<<"$ready" || fail "/health/ready not Healthy: $ready"
+spa="$(from_network nginx 8081 "GET /desk HTTP/1.1" "Host: $HOST")"
+[[ "$(status_of <<<"$spa")" == "200" ]] || fail "SPA via tunnel listener failed"
+for h in content-security-policy strict-transport-security 'x-content-type-options: nosniff' 'x-frame-options: deny'; do
+  grep -qi "^$h" <<<"$spa" || fail "tunnel listener header missing: $h"
+done
+grep -q '<div id="root">' <<<"$spa" || fail "tunnel listener did not serve the SPA"
+pass "/health/ready 200 Healthy and SPA with security headers through the tunnel listener"
 
-# 4. Tunnel listener: reachable only on the compose network; /hangfire is 404; CF-Connecting-IP is the
+# Tunnel listener: reachable only on the compose network; /hangfire is 404; CF-Connecting-IP is the
 #    client IP there (each distinct value gets its own bucket).
 if curl --noproxy '*' -s -o /dev/null --max-time 3 "http://127.0.0.1:8081/" 2>/dev/null; then fail "tunnel port 8081 reachable from the host"; fi
 nginx_id="$(compose ps -q nginx)"
@@ -120,7 +110,76 @@ done > "$WORK/tunnel-codes"
 ! grep -q 429 "$WORK/tunnel-codes" || fail "tunnel requests did not get per-client IPs: $(tr '\n' ' ' < "$WORK/tunnel-codes")"
 pass "tunnel listener: internal only, /hangfire 404, client IP from CF-Connecting-IP"
 
-# 5. Certificates: a certificate deployed by certbot's hook replaces the bootstrap one without a
+# Hardening: non-root, read-only root filesystems, PostgreSQL unpublished, app role unprivileged.
+api="$(compose ps -q api)"
+[[ "$(docker inspect -f '{{.Config.User}}' "$api")" == "10001:10001" ]] || fail "api user is not 10001"
+[[ "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$api")" == "true" ]] || fail "api root fs is writable"
+[[ "$(compose exec -T api id -u)" == "10001" ]] || fail "api process is not uid 10001"
+if compose exec -T api bash -c 'touch /app/probe' 2>/dev/null; then fail "api could write to /app"; fi
+compose exec -T api bash -c 'touch /tmp/probe && rm /tmp/probe' || fail "api /tmp is not writable"
+[[ "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$nginx_id")" == "true" ]] || fail "nginx root fs is writable"
+[[ "$(compose exec -T nginx id -u)" == "101" ]] || fail "nginx is not running as uid 101"
+pg="$(compose ps -q postgres)"
+[[ -z "$(docker inspect -f '{{range $p, $b := .NetworkSettings.Ports}}{{if $b}}{{$p}}{{end}}{{end}}' "$pg")" ]] \
+  || fail "postgres publishes a host port"
+priv="$(compose exec -T postgres psql -U labsoft_owner -d labsoft -tAc \
+  "SELECT rolsuper OR rolcreaterole OR rolcreatedb FROM pg_roles WHERE rolname = 'labsoft_app'")"
+[[ "$priv" == "f" ]] || fail "labsoft_app has elevated privileges"
+[[ "$(docker inspect -f '{{.State.ExitCode}}' "$(compose ps -a -q migrate)")" == "0" ]] || fail "migrate did not exit 0"
+pass "non-root read-only api and nginx; postgres unpublished; migrate exited 0; labsoft_app unprivileged"
+
+# Restart keeps the Data Protection key ring (sessions survive restarts) and the stack recovers.
+keys_before="$(compose exec -T api bash -c 'ls /var/lib/labsoft/keys')"
+[[ -n "$keys_before" ]] || fail "no Data Protection key persisted"
+compose restart api nginx >/dev/null
+compose up -d --wait --wait-timeout 120 >/dev/null
+[[ "$(compose exec -T api bash -c 'ls /var/lib/labsoft/keys')" == "$keys_before" ]] || fail "key ring changed on restart"
+[[ "$(from_network nginx 8081 "GET /health/ready HTTP/1.1" "Host: $HOST" | status_of)" == "200" ]] \
+  || fail "not ready after restart"
+pass "restart keeps the key ring and the stack returns to ready"
+
+# ---------------- Phase B: optional campus LAN listener (compose.lan.yaml) ----------------
+FILES+=(-f "$ROOT_DIR/compose.lan.yaml")
+compose config -q
+compose up -d --wait --wait-timeout 180
+pass "stack with the LAN add-on reached healthy state"
+
+# LAN: readiness through the TLS listener.
+code="$(lan -o "$WORK/ready.json" -w '%{http_code}' "$BASE/health/ready")"
+[[ "$code" == "200" ]] || fail "/health/ready returned $code: $(cat "$WORK/ready.json")"
+grep -q '"status":"Healthy"' "$WORK/ready.json" || fail "/health/ready not Healthy: $(cat "$WORK/ready.json")"
+pass "/health/ready is 200 Healthy over LAN TLS"
+
+# LAN: SPA, security headers, TLS policy, HTTP redirect.
+headers="$(lan -D - -o "$WORK/index.html" "$BASE/")"
+grep -qi '^HTTP/2 200' <<<"$headers" || fail "SPA root did not return 200 over HTTP/2"
+for h in content-security-policy strict-transport-security 'x-content-type-options: nosniff' 'x-frame-options: deny'; do
+  grep -qi "^$h" <<<"$headers" || fail "header missing: $h"
+done
+grep -q '<div id="root">' "$WORK/index.html" || fail "index.html is not the SPA"
+asset="$(grep -o '/assets/[^"]*\.js' "$WORK/index.html" | head -n1)"
+asset_headers="$(lan -D - -o /dev/null "$BASE$asset")"
+grep -qi '^cache-control: public, immutable' <<<"$asset_headers" || fail "assets not cached immutable"
+grep -qi '^content-security-policy' <<<"$asset_headers" || fail "assets lost the security headers"
+[[ "$(lan -o /dev/null -w '%{http_code}' "$BASE/desk")" == "200" ]] || fail "SPA fallback route failed"
+if lan --tls-max 1.1 -o /dev/null "$BASE/" 2>/dev/null; then fail "TLS 1.1 accepted"; fi
+redirect="$(curl --noproxy '*' -s -o /dev/null -w '%{http_code} %{redirect_url}' -H "Host: $HOST" "http://127.0.0.1:$LAN_HTTP_PORT/desk?x=1")"
+[[ "$redirect" == "301 https://$HOST/desk?x=1" ]] || fail "HTTP did not redirect to HTTPS: $redirect"
+pass "SPA over TLS 1.2+ with security headers; HTTP redirects to HTTPS"
+
+# LAN: forged client identity on the LAN is ignored. Audit rows and the auth rate limiter both use the
+#    client IP the API derives from nginx's X-Forwarded-For, so 11 sign-in attempts that each forge a
+#    different CF-Connecting-IP / X-Forwarded-For must share one 10-per-minute bucket.
+for i in $(seq 1 11); do
+  lan -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' \
+    -H "CF-Connecting-IP: 203.0.113.$i" -H "X-Forwarded-For: 198.51.100.$i" -H 'X-LabSoft-Via: tunnel' \
+    --data '{}' "$BASE/api/auth/google"
+done > "$WORK/lan-codes"
+[[ "$(tail -n1 "$WORK/lan-codes")" == "429" ]] || fail "forged LAN headers changed the client IP: $(tr '\n' ' ' < "$WORK/lan-codes")"
+! head -n10 "$WORK/lan-codes" | grep -q 429 || fail "rate limit hit too early"
+pass "forged CF-Connecting-IP / X-Forwarded-For on the LAN are ignored"
+
+# LAN: certificates: a certificate deployed by certbot's hook replaces the bootstrap one without a
 #    restart, and a client that trusts the issuing CA validates the chain for the hostname.
 #    (A local CA stands in for Let's Encrypt; the real issuance is a manual check in docs/runbook.md.)
 openssl req -x509 -nodes -newkey rsa:2048 -days 2 -subj "/CN=LabSoft smoke CA" \
@@ -147,35 +206,13 @@ if curl --noproxy '*' -sS --cacert "$WORK/ca.crt" --resolve "other.smoke.test:$L
   || fail "nginx copy of the private key has the wrong owner or mode"
 pass "deployed certificate served after hot reload and validates for $HOST only"
 
-# 6. Hardening: non-root, read-only root filesystems, PostgreSQL unpublished, app role unprivileged.
-api="$(compose ps -q api)"
-[[ "$(docker inspect -f '{{.Config.User}}' "$api")" == "10001:10001" ]] || fail "api user is not 10001"
-[[ "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$api")" == "true" ]] || fail "api root fs is writable"
-[[ "$(compose exec -T api id -u)" == "10001" ]] || fail "api process is not uid 10001"
-if compose exec -T api bash -c 'touch /app/probe' 2>/dev/null; then fail "api could write to /app"; fi
-compose exec -T api bash -c 'touch /tmp/probe && rm /tmp/probe' || fail "api /tmp is not writable"
-[[ "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$nginx_id")" == "true" ]] || fail "nginx root fs is writable"
-[[ "$(compose exec -T nginx id -u)" == "101" ]] || fail "nginx is not running as uid 101"
-pg="$(compose ps -q postgres)"
-[[ -z "$(docker inspect -f '{{range $p, $b := .NetworkSettings.Ports}}{{if $b}}{{$p}}{{end}}{{end}}' "$pg")" ]] \
-  || fail "postgres publishes a host port"
-priv="$(compose exec -T postgres psql -U labsoft_owner -d labsoft -tAc \
-  "SELECT rolsuper OR rolcreaterole OR rolcreatedb FROM pg_roles WHERE rolname = 'labsoft_app'")"
-[[ "$priv" == "f" ]] || fail "labsoft_app has elevated privileges"
-[[ "$(docker inspect -f '{{.State.ExitCode}}' "$(compose ps -a -q migrate)")" == "0" ]] || fail "migrate did not exit 0"
-pass "non-root read-only api and nginx; postgres unpublished; migrate exited 0; labsoft_app unprivileged"
-
-# 7. Restart keeps the Data Protection key ring (sessions survive restarts) and the stack recovers.
-keys_before="$(compose exec -T api bash -c 'ls /var/lib/labsoft/keys')"
-[[ -n "$keys_before" ]] || fail "no Data Protection key persisted"
-compose restart api nginx >/dev/null
+compose restart nginx >/dev/null
 compose up -d --wait --wait-timeout 120 >/dev/null
-[[ "$(compose exec -T api bash -c 'ls /var/lib/labsoft/keys')" == "$keys_before" ]] || fail "key ring changed on restart"
 [[ "$(curl --noproxy '*' -sS --cacert "$WORK/ca.crt" "${RESOLVE[@]}" -o /dev/null -w '%{http_code}' "$BASE/health/ready")" == "200" ]] \
-  || fail "not ready (with the deployed certificate) after restart"
-pass "restart keeps the key ring and the deployed certificate"
+  || fail "LAN listener lost the deployed certificate after a restart"
+pass "LAN listener keeps the deployed certificate across a restart"
 
-# 8. No errors logged by the API during the run.
+# No errors logged by the API during the run.
 if compose logs --no-color api | grep -E '(^|\| )(fail|crit): |Cannot load library|Background job server is disabled'; then
   fail "api logged errors or started without its background job server"
 fi
