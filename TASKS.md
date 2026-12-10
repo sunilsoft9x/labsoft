@@ -166,7 +166,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Guide 6.4: `backup.conf`, `backup.sh` with age encryption and rclone to each enabled remote, retention, status reporting to `/api/admin/backup-status`, monthly `restore-drill.sh`. Document `rclone config` steps for each remote in `docs/runbook.md`.
   Done when: one run uploads an encrypted file to each configured remote; the restore drill restores the latest file into a scratch container and the integrity check passes.
 
-- [ ] **T-36 Mobile auth endpoints** · Tool: Copilot · Depends: T-09
+- [x] **T-36 Mobile auth endpoints** · Tool: Copilot · Depends: T-09
   `/api/auth/mobile/google` and `/refresh` with 15-min access tokens and rotating refresh tokens (Spec 2.2).
   Done when: refresh rotation works; reusing an old refresh token revokes the family; students are refused.
 

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using LabSoft.Domain;
 using LabSoft.Domain.Entities;
@@ -89,6 +90,13 @@ public sealed partial class AuthenticationTests
             Id = ids.Line, IssueId = ids.OpenIssue, LabId = labId, ItemId = ids.Item,
             AssetUnitId = ids.Asset, QuantityIssued = 1, QuantityIncident = 1, LineStatus = IssueLineStatus.Closed
         });
+        db.RefreshTokens.Add(new RefreshToken
+        {
+            UserId = staffId,
+            FamilyId = Guid.CreateVersion7(),
+            TokenHash = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("matrix-refresh-token")),
+            ExpiresAt = DateTime.UtcNow.AddYears(1)
+        });
         db.Incidents.Add(new Incident
         {
             Id = ids.Incident, LabId = labId, IssueLineId = ids.Line, Type = IncidentType.Damaged,
@@ -157,6 +165,8 @@ public sealed partial class AuthenticationTests
             "/api/purchase-orders/{id:guid}/receipts" => 6,
             "/api/auth/google" => 7,
             "/api/auth/logout" => 8,
+            "/api/auth/mobile/google" => 9,
+            "/api/auth/mobile/refresh" => 10,
             _ => 0
         });
         foreach (var route in routes)
@@ -252,6 +262,13 @@ public sealed partial class AuthenticationTests
     private object? MatrixBody(RouteCase route, MatrixIds ids, string email, string subject) => route.Pattern switch
     {
         "/api/auth/google" => new { idToken = IssueToken(email, subject) },
+        "/api/auth/mobile/google" => new
+        {
+            idToken = IssueToken(
+                email == "student@chitkara.edu.in" ? "staff@chitkara.edu.in" : email,
+                email == "student@chitkara.edu.in" ? "matrix-mobile-staff" : subject)
+        },
+        "/api/auth/mobile/refresh" => new { refreshToken = "matrix-refresh-token" },
         "/api/labs/{labId:guid}/staff/{userId:guid}/absence" => new { until = (DateTimeOffset?)null },
         "/api/departments" or "/api/departments/{id:guid}" =>
             new { code = route.Method == "POST" ? "NEW-MATRIX" : "TEST", name = "Test" },
