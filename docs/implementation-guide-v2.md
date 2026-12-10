@@ -981,6 +981,15 @@ In T-11, lab archive is limited to empty labs as specified in Spec 3.2; stock di
 - Export jobs: `POST /api/reports/{type}/exports` stores a job row and enqueues a Hangfire job; `GET /api/exports/{jobId}` is readable only by the requester. Files are kept 7 days, then deleted by the job.
 - API: `GET /api/reports/{type}` previews a report; types are `stock-register`, `item-ledger`, `defaulters`, `consumption`, `incidents` and `procurement`. Query filters are `departmentId`, `labId`, `courseId`, `itemId`, `category`, `from`, `to`, `session` and `academicYear`. Item ledger requires `itemId`. `from` and `to` are offset timestamps and use an exclusive upper bound. The export request body is `{ "format": "xlsx" | "pdf", "filters": { ... } }`; its accepted response has a location and job id. Export requires `reports.export` for every selected lab; an unfiltered request is refused rather than silently dropping labs without permission. A completed job is downloaded from that location; an expired file returns 410 until cleanup. The worker rechecks the requester's lab, export and cost permissions before rendering, and downloads recheck them again.
 
+## 4.12 Text search (decided 2026-12-10)
+
+Exact lookups (roll number, email, SKU within a lab, asset tag, issue reference, PO number) already use unique indexes and need nothing more. Free-text "contains" search uses PostgreSQL's built-in `pg_trgm` extension (part of the standard PostgreSQL image, trusted since PostgreSQL 13, so the owner role can create it). No Redis or separate search engine.
+
+- Migration: `CREATE EXTENSION IF NOT EXISTS pg_trgm;` then `CREATE INDEX ix_students_full_name_trgm ON students USING gin (full_name gin_trgm_ops)`, `ix_items_name_trgm` on `items (name)` and `ix_items_sku_trgm` on `items (sku)`, both `gin_trgm_ops`.
+- Matching: `ILIKE '%' || escaped(q) || '%'` (Npgsql `EF.Functions.ILike` with an escape character), where `%`, `_` and `\` in the user's text are escaped so they match literally. Trim `q`; ignore it when empty.
+- Items: `GET /api/labs/{labId}/items?search=` keeps its current permissions and filters, and matches `name` or `sku` case-insensitively.
+- Students: `GET /api/students/search?q=` for any staff member with at least one active lab role (or SuperAdmin). `q` must be 3 to 100 characters after trimming, else 400. It matches `full_name` (case-insensitive) or a roll number prefix, returns only active students, ordered by name then roll number, at most 20, with `id`, `rollNo`, `fullName`, `program`, `batch` and `semester` only (no email or phone). The counter uses it when a student has no card. Students cannot call it (403).
+
 # 5. Frontend Implementation Blueprint (React 19 + TypeScript)
 
 ## 5.1 Routes and role gates
