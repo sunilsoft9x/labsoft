@@ -23,6 +23,7 @@ public sealed class DomainSchemaTests
             ["admin_audit_log"] = ["seq", "actor_id", "action", "entity", "entity_id", "before", "after", "client_ip", "created_at"],
             ["asset_units"] = ["id", "item_id", "lab_id", "asset_tag", "serial_no", "status", "acquired_on", "acquisition_cost", "notes"],
             ["auth_sessions"] = ["session_key", "ticket", "expires_at"],
+            ["backup_destination_status"] = ["destination", "last_attempt_ok", "last_attempt_size_bytes", "last_attempt_error", "last_attempt_at", "last_success_file_name", "last_success_size_bytes", "last_success_at"],
             ["courses"] = ["id", "course_code", "course_name", "vertical", "department_id", "is_active"],
             ["departments"] = ["id", "code", "name", "hod_email", "writeoff_escalation_value", "status", "archived_at", "archived_by", "created_at", "updated_at"],
             ["idempotency_records"] = ["key", "user_id", "request_hash", "response_status", "response_body", "created_at"],
@@ -56,6 +57,9 @@ public sealed class DomainSchemaTests
     private static readonly string[] ExpectedCheckConstraints =
     [
         "ck_asset_units_status",
+        "ck_backup_destination_status_attempt_size", "ck_backup_destination_status_destination",
+        "ck_backup_destination_status_error", "ck_backup_destination_status_success_fields",
+        "ck_backup_destination_status_success_size",
         "ck_departments_hod_email", "ck_departments_status",
         "ck_incidents_decider", "ck_incidents_qty", "ck_incidents_status", "ck_incidents_type",
         "ck_issue_lines_asset_qty", "ck_issue_lines_closed_qty", "ck_issue_lines_line_status",

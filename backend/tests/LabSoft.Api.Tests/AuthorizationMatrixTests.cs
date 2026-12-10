@@ -152,7 +152,9 @@ public sealed class AuthorizationMatrixTests(WebApplicationFactory<Program> fact
             var isPublic = access == Access.Public;
             var hasAuthorization = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Count > 0;
             Assert.Equal(!isPublic && access != Access.BackupHostToken, hasAuthorization);
-            if (isPublic)
+            // The backup-host route needs a database to reach its own token check, which this factory has
+            // not got; ExecutableAuthorizationMatrixTests asserts its 401 for every principal against PostgreSQL.
+            if (isPublic || access == Access.BackupHostToken)
             {
                 continue;
             }

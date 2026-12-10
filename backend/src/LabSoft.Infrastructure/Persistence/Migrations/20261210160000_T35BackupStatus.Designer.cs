@@ -14,7 +14,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace LabSoft.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261210143027_T35BackupStatus")]
+    [Migration("20261210160000_T35BackupStatus")]
     partial class T35BackupStatus
     {
         /// <inheritdoc />
