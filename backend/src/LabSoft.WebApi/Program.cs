@@ -88,6 +88,7 @@ static string RequireConnectionString(IServiceProvider services) =>
         {
             dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
         }
+        builder.Services.AddNginxForwardedHeaders();
         builder.Services.AddHealthChecks()
             .AddCheck<DatabaseReadinessCheck>("database", tags: ["ready"])
             .AddCheck<OutboxLagCheck>("outbox", tags: ["ready"]);
@@ -315,6 +316,8 @@ if (!migrate && !seed)
             ResponseWriter = HostingConfiguration.WriteReadinessResponse
         })
         .WithMetadata(new HttpMethodMetadata(["GET"]));
+    // First: client IP and scheme come from nginx (Proxy:NginxIp) only, never from the client (Guide 6.2).
+    app.UseForwardedHeaders();
     app.UseMiddleware<LabAuthorizationExceptionMiddleware>();
     app.UseRouting();
     app.UseRateLimiter();
