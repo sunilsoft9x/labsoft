@@ -14,6 +14,11 @@ public sealed record CreateIssueCommand(
     Guid StudentId, Guid? CourseId, IdentificationMethod IdentificationMethod,
     int? DurationMinutes, string? Purpose, IReadOnlyList<CreateIssueLine> Lines);
 public sealed record IssueResult(Guid Id, long ReferenceNumber, DateTime DueAt);
+public sealed record ReturnCommand(decimal QtyReturned);
+public sealed record LineResult(
+    Guid Id, Guid IssueId, decimal QuantityIssued, decimal QuantityReturned,
+    decimal QuantityConsumed, decimal QuantityIncident, IssueLineStatus LineStatus,
+    IssueStatus IssueStatus, decimal TotalQty, decimal AvailableQty);
 
 public sealed class IssueConflictException(string code, string message) : Exception(message)
 {
@@ -134,5 +139,102 @@ public sealed class StockService(
         }
         await db.SaveChangesAsync(cancellationToken);
         return new IssueResult(issue.Id, issue.ReferenceNumber, issue.DueAt!.Value);
+    }
+
+    public async Task<LineResult> ReturnAsync(
+        Guid lineId, ReturnCommand command, IPAddress? clientIp = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Returning stock requires an active scoped transaction.");
+
+        var target = await db.IssueLines.AsNoTracking()
+            .Where(line => line.Id == lineId)
+            .Select(line => new { line.IssueId, line.LabId, line.ItemId })
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw new IssueConflictException("line_not_found", "Issue line not found.");
+        await guard.RequireAsync(target.LabId, Perm.ReturnProcess, cancellationToken);
+
+        // The issue lock serializes returns on different lines before recomputing its status.
+        var issue = await db.Issues
+            .FromSqlInterpolated($"SELECT * FROM issues WHERE id = {target.IssueId} FOR UPDATE")
+            .SingleAsync(cancellationToken);
+        var item = await db.Items
+            .FromSqlInterpolated($"SELECT * FROM items WHERE id = {target.ItemId} FOR UPDATE")
+            .SingleAsync(cancellationToken);
+        var line = await db.IssueLines
+            .FromSqlInterpolated($"SELECT * FROM issue_lines WHERE id = {lineId} FOR UPDATE")
+            .SingleAsync(cancellationToken);
+        if (line.LineStatus == IssueLineStatus.Closed)
+            throw new IssueConflictException("line_closed", "Issue line is already settled.");
+        if (decimal.Round(command.QtyReturned, 3) != command.QtyReturned ||
+            command.QtyReturned >= 1_000_000_000m)
+            throw new DomainException("Quantity exceeds the supported precision.");
+
+        var outQty = StockMath.Out(line);
+        AssetUnit? asset = null;
+        if (line.AssetUnitId is Guid assetId)
+        {
+            asset = await db.AssetUnits
+                .FromSqlInterpolated($"SELECT * FROM asset_units WHERE id = {assetId} FOR UPDATE")
+                .SingleAsync(cancellationToken);
+            if (asset.ItemId != item.Id || asset.LabId != target.LabId || asset.Status != AssetUnitStatus.Issued)
+                throw new IssueConflictException("invalid_asset", "Asset is not issued for this line.");
+        }
+
+        if (item.Kind == ItemKind.Consumable)
+        {
+            var allowsFraction = await db.Units.Where(unit => unit.Code == item.UnitCode)
+                .Select(unit => unit.AllowsFraction).SingleAsync(cancellationToken);
+            if (!allowsFraction && decimal.Truncate(command.QtyReturned) != command.QtyReturned)
+                throw new DomainException("This unit requires a whole quantity.");
+            var (returned, consumed) = StockMath.SettleConsumable(outQty, command.QtyReturned);
+            line.QuantityReturned += returned;
+            line.QuantityConsumed += consumed;
+            if (returned > 0)
+                await ledger.ApplyAsync(item, null, StockAction.Return, 0, returned, "issue_line", line.Id,
+                    issue.DepartmentId, currentUser.UserId, clientIp, cancellationToken: cancellationToken);
+            if (consumed > 0)
+                await ledger.ApplyAsync(item, null, StockAction.Consume, -consumed, 0, "issue_line", line.Id,
+                    issue.DepartmentId, currentUser.UserId, clientIp, cancellationToken: cancellationToken);
+        }
+        else
+        {
+            StockMath.ValidateWholeReturn(outQty, command.QtyReturned);
+            line.QuantityReturned += command.QtyReturned;
+            if (asset is not null) asset.Status = AssetUnitStatus.Available;
+            await ledger.ApplyAsync(item, asset, StockAction.Return, 0, command.QtyReturned, "issue_line", line.Id,
+                issue.DepartmentId, currentUser.UserId, clientIp, cancellationToken: cancellationToken);
+        }
+
+        if (StockMath.Out(line) == 0) line.LineStatus = IssueLineStatus.Closed;
+        var lines = await db.IssueLines.Where(candidate => candidate.IssueId == issue.Id).ToListAsync(cancellationToken);
+        issue.Status = IssueStateMachine.Recompute(issue, lines);
+        var now = clock.GetUtcNow().UtcDateTime;
+        if (item.AvailableQty >= item.MinThreshold) item.BelowThresholdSince = null;
+        if (issue.Status == IssueStatus.Closed)
+        {
+            issue.ClosedAt = now;
+            var holds = await db.StudentHolds.Where(hold => hold.SourceIssueId == issue.Id &&
+                hold.Reason == StudentHoldReason.Overdue && hold.ClearedAt == null).ToListAsync(cancellationToken);
+            foreach (var hold in holds)
+            {
+                hold.ClearedAt = now;
+                hold.ClearedBy = currentUser.UserId;
+            }
+            var student = await db.Students.AsNoTracking().SingleAsync(s => s.Id == issue.StudentId, cancellationToken);
+            if (!student.NotifyPrefs.RootElement.TryGetProperty("receipts", out var preference) ||
+                preference.ValueKind != JsonValueKind.False)
+            {
+                db.NotificationOutbox.Add(new NotificationOutboxMessage
+                {
+                    DedupeKey = $"return-receipt:{issue.Id}", Template = "ReturnReceipt",
+                    ToAddress = student.Email, Payload = JsonSerializer.SerializeToDocument(new { issueId = issue.Id })
+                });
+            }
+        }
+        await db.SaveChangesAsync(cancellationToken);
+        return new LineResult(line.Id, line.IssueId, line.QuantityIssued, line.QuantityReturned,
+            line.QuantityConsumed, line.QuantityIncident, line.LineStatus, issue.Status, item.TotalQty, item.AvailableQty);
     }
 }

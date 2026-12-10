@@ -6,6 +6,7 @@ namespace LabSoft.WebApi.Inventory;
 public sealed record HourlyIssueRequest(
     Guid StudentId, Guid? CourseId, string? IdentificationMethod,
     int? DurationMinutes, string? Purpose, IReadOnlyList<CreateIssueLine> Lines);
+public sealed record ReturnRequest(decimal? QtyReturned);
 
 public static class IssueEndpoints
 {
@@ -17,6 +18,35 @@ public static class IssueEndpoints
             .Produces<IssueResult>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict);
+        app.MapPost("/api/issue-lines/{id:guid}/return", ReturnAsync)
+            .RequireAuthorization()
+            .WithName("ReturnIssueLine")
+            .Produces<LineResult>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+    }
+
+    private static async Task<IResult> ReturnAsync(
+        Guid id, ReturnRequest request, HttpContext context,
+        StockService service, CancellationToken cancellationToken)
+    {
+        if (request.QtyReturned is not decimal quantity)
+            return TypedResults.Problem(statusCode: 400, title: "invalid_return", detail: "Quantity returned is required.");
+        try
+        {
+            return TypedResults.Ok(await service.ReturnAsync(id, new ReturnCommand(quantity),
+                context.Connection.RemoteIpAddress, cancellationToken));
+        }
+        catch (IssueConflictException exception)
+        {
+            return TypedResults.Problem(statusCode: exception.Code == "line_not_found" ? 404 : 409,
+                title: exception.Code, detail: exception.Message);
+        }
+        catch (DomainException exception)
+        {
+            return TypedResults.Problem(statusCode: 400, title: "invalid_return", detail: exception.Message);
+        }
     }
 
     private static async Task<IResult> IssueAsync(
