@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using LabSoft.Infrastructure.Persistence;
+using LabSoft.WebApi.Middleware;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -21,6 +22,22 @@ public static class AuthEndpoints
         app.MapPost("/api/auth/google", SignInAsync)
             .RequireRateLimiting("auth")
             .WithName("GoogleSignIn");
+        app.MapPost("/api/auth/mobile/google", SignInMobileAsync)
+            .RequireRateLimiting("auth")
+            .WithName("MobileGoogleSignIn")
+            .WithSummary("Exchange a Google ID token for mobile tokens")
+            .WithDescription("Issues tokens only for an active staff account.")
+            .Produces<MobileTokenResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+        app.MapPost("/api/auth/mobile/refresh", RefreshMobileAsync)
+            .RequireRateLimiting("auth")
+            .WithMetadata(new CommitOnUnauthorizedAttribute())
+            .WithName("RefreshMobileTokens")
+            .WithSummary("Rotate a mobile refresh token")
+            .WithDescription("Returns a new token pair; reusing a refresh token revokes its entire family.")
+            .Produces<MobileTokenResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized);
         app.MapGet("/api/antiforgery", (HttpContext http, IAntiforgery antiforgery) =>
         {
             var tokens = antiforgery.GetAndStoreTokens(http);
@@ -33,6 +50,58 @@ public static class AuthEndpoints
             await http.SignOutAsync("web");
             return TypedResults.NoContent();
         }).RequireAuthorization().WithName("SignOut");
+    }
+
+    private static async Task<IResult> SignInMobileAsync(
+        GoogleLoginRequest request,
+        IGoogleTokenValidator validator,
+        IMobileAuthService mobileAuth,
+        AppDbContext db,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.IdToken))
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var identity = await validator.ValidateAsync(request.IdToken, cancellationToken);
+        if (identity is null)
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var staff = await db.StaffUsers.AsNoTracking()
+            .SingleOrDefaultAsync(user => user.Email == identity.Email && user.IsActive, cancellationToken);
+        if (staff is null)
+        {
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status403Forbidden,
+                title: "Mobile sign-in is available to active staff only.");
+        }
+
+        var bound = await db.StaffUsers
+            .Where(user => user.Id == staff.Id && user.IsActive &&
+                (user.GoogleSub == null || user.GoogleSub == identity.Subject))
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(user => user.GoogleSub, identity.Subject),
+                cancellationToken);
+        if (bound != 1)
+        {
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status403Forbidden,
+                title: "Account binding mismatch.");
+        }
+
+        return TypedResults.Ok(await mobileAuth.IssueAsync(staff.Id, identity.Email, cancellationToken));
+    }
+
+    private static async Task<IResult> RefreshMobileAsync(
+        MobileRefreshRequest request,
+        IMobileAuthService mobileAuth,
+        CancellationToken cancellationToken)
+    {
+        var tokens = await mobileAuth.RefreshAsync(request.RefreshToken, cancellationToken);
+        return tokens is null ? TypedResults.Unauthorized() : TypedResults.Ok(tokens);
     }
 
     private static async Task<IResult> SignInAsync(

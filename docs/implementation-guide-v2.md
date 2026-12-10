@@ -566,6 +566,8 @@ app.MapPost("/api/auth/google", async (GoogleLoginRequest req, AppDbContext db,
 
 `POST /api/auth/mobile/google` performs the same validation for staff only and returns `{ accessToken (15 min), refreshToken }`. `POST /api/auth/mobile/refresh` rotates: it marks the presented token used and issues a new one in the same family; presenting an already-used token revokes the family.
 
+The mobile JWT uses the `labsoft-api` issuer and `labsoft-mobile` audience, and is signed with the base64-encoded key from `Authentication:MobileJwtSigningKey` or `/run/secrets/jwt_signing_key` (`Authentication:MobileJwtSigningKeyFile` overrides the file path). Generate at least 32 random key bytes; refresh tokens are opaque random values stored only as SHA-256 hashes.
+
 ## 4.3 Authorisation: permissions resolved per request, lab from the resource
 
 ```
@@ -903,7 +905,8 @@ Routes addressed only by a resource id (for example `/api/issue-lines/{id}`, `/a
 | --- | --- | --- | --- | --- |
 | POST | /api/auth/google | Anonymous, rate-limited | { idToken } | 200 Me |
 | POST | /api/auth/logout | Any |  | 204 |
-| POST | /api/auth/mobile/google, /refresh | Staff | { idToken } / { refreshToken } | 200 tokens |
+| POST | /api/auth/mobile/google | Active staff Google ID token; students refused | { idToken } | 200 tokens |
+| POST | /api/auth/mobile/refresh | Valid refresh token; reuse revokes its family | { refreshToken } | 200 tokens |
 | GET | /api/me | Any |  | Me (labs, effective permissions) |
 | GET | /api/labs/{labId}/scan/{code} | Staff who can read the lab (otherwise 404) | LS1 code or roll no | Student \| Item \| AssetUnit \| Location |
 | GET | /api/students/lookup?roll= | Staff, rate-limited |  | Student summary + holds + open issues |

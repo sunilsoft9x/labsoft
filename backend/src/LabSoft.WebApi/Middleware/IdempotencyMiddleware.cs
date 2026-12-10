@@ -15,6 +15,8 @@ public sealed class IdempotencyMiddleware(RequestDelegate next)
         var cancellationToken = context.RequestAborted;
         if (!IsMutatingMethod(context.Request.Method) ||
             context.Request.Path.Equals("/api/auth/google") ||
+            context.Request.Path.Equals("/api/auth/mobile/google") ||
+            context.Request.Path.Equals("/api/auth/mobile/refresh") ||
             context.Request.Path.Equals("/api/auth/logout") ||
             context.Request.Path.Equals("/api/labels") ||
             context.User.Identity?.IsAuthenticated != true)

@@ -15,6 +15,8 @@ public sealed class AuthorizationMatrixTests(WebApplicationFactory<Program> fact
         new("GET", "/health/live", Access.Public),
         new("GET", "/openapi/{documentName}.json", Access.Public),
         new("POST", "/api/auth/google", Access.Public),
+        new("POST", "/api/auth/mobile/google", Access.Public),
+        new("POST", "/api/auth/mobile/refresh", Access.Public),
         new("GET", "/api/antiforgery", Access.Public),
         new("GET", "/api/me", Access.AnyIdentity),
         new("POST", "/api/auth/logout", Access.AnyIdentity),
