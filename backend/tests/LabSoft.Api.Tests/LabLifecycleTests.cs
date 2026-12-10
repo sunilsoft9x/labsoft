@@ -305,6 +305,10 @@ public sealed partial class AuthenticationTests
         var targetItem = await verify.Items.SingleAsync(i => i.Id == targetId);
         Assert.Equal(3, targetItem.TotalQty);
         Assert.Equal(1.0000m, targetItem.AverageUnitCost);
+        var transferCosts = await verify.StockLedger.AsNoTracking()
+            .Where(l => l.ItemId == targetId && l.Action == StockAction.TransferIn)
+            .OrderBy(l => l.Sequence).Select(l => l.AvgCostAfter).ToArrayAsync();
+        Assert.Equal(new decimal?[] { 1.0001m, 1.0000m }, transferCosts);
         Assert.Equal(2, await verify.AssetUnits.CountAsync(a => assetIds.Contains(a.Id) && a.LabId == transferLabId && a.ItemId == targetId));
         Assert.Equal(4, await verify.StockLedger.CountAsync(l => l.Action == StockAction.TransferIn || l.Action == StockAction.TransferOut));
         Assert.Equal(LabStatus.Archived, (await verify.Labs.SingleAsync(l => l.Id == labId)).Status);

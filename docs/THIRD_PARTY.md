@@ -7,9 +7,14 @@ Every external package and tool used by LabSoft must use an approved open-source
 | Package | Version | Licence | Purpose |
 | --- | --- | --- | --- |
 | `BouncyCastle.Cryptography` | `2.7.0` | MIT | Cryptography used by MimeKit |
+| `ClosedXML` | `0.105.1` | MIT | XLSX report exports |
+| `ClosedXML.Parser` | `2.0.0` | MIT | ClosedXML formula parsing |
 | `Dapper` | `2.0.123` | Apache-2.0 | PostgreSQL access used by Hangfire.PostgreSql |
 | `Dapper.AOT` | `1.0.48` | Apache-2.0 | Dapper support used by Hangfire.PostgreSql |
+| `DocumentFormat.OpenXml` | `3.1.1` | MIT | Open XML documents used by ClosedXML |
+| `DocumentFormat.OpenXml.Framework` | `3.1.1` | MIT | Open XML support used by ClosedXML |
 | `EFCore.NamingConventions` | `10.0.1` | MIT | PostgreSQL snake_case naming conventions for EF Core |
+| `ExcelNumberFormat` | `1.1.0` | MIT | Number formatting used by ClosedXML |
 | `FsCheck` | `3.3.2` | BSD-3-Clause | Property-based test engine (transitive dependency of `FsCheck.Xunit`) |
 | `FsCheck.Xunit` | `3.3.2` | BSD-3-Clause | Property-based domain tests using FsCheck |
 | `FSharp.Core` | `5.0.2` | MIT | F# runtime library (transitive dependency of FsCheck) |
@@ -20,7 +25,7 @@ Every external package and tool used by LabSoft must use an approved open-source
 | `MailKit` | `4.18.2` | MIT | SMTP relay client |
 | `Microsoft.AspNetCore.OpenApi` | `10.0.14` | MIT | Built-in ASP.NET Core OpenAPI document generation |
 | `Microsoft.AspNetCore.Mvc.Testing` | `10.0.14` | MIT | In-process `WebApplicationFactory` host for API tests |
-| `Microsoft.Bcl.Cryptography` | `10.0.2` | MIT | Cryptography compatibility support |
+| `Microsoft.Bcl.Cryptography` | `10.0.16` | MIT | Cryptography compatibility support |
 | `Microsoft.EntityFrameworkCore.Design` | `10.0.15` | MIT | EF Core migration design-time support |
 | `Microsoft.IdentityModel.Protocols.OpenIdConnect` | `8.19.2` | MIT | Google OpenID Connect discovery and ID-token validation |
 | `Microsoft.NET.Test.Sdk` | `17.14.1` | MIT | .NET test platform runner host |
@@ -29,6 +34,9 @@ Every external package and tool used by LabSoft must use an approved open-source
 | `Npgsql.EntityFrameworkCore.PostgreSQL` | `10.0.4` | PostgreSQL | Entity Framework Core provider for PostgreSQL |
 | `PDFsharp` | `6.2.4` | MIT | Vector PDF generation for labels and reports. PDFsharp must stay on 6.2.x: 6.5.0 and later are AGPL-3.0. Never upgrade without checking the licence. |
 | `PdfPig` | `0.1.16` | Apache-2.0 | PDF parsing and verification in tests |
+| `RBush.Signed` | `4.0.0` | MIT | Spatial indexing used by ClosedXML |
+| `SixLabors.Fonts` | `1.0.0` | Apache-2.0 | Font measurements used by ClosedXML |
+| `System.IO.Packaging` | `8.0.1` | MIT | Open XML packaging support |
 | `System.Security.Cryptography.Pkcs` | `10.0.13` | MIT | PKCS support used by MimeKit |
 | `Testcontainers.PostgreSql` | `4.17.0` | MIT | PostgreSQL 18 containers for integration tests |
 | `xunit` | `2.9.3` | Apache-2.0 | Unit, integration, and API test framework |

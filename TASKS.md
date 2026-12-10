@@ -135,9 +135,10 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Guide 4.8: PDFsharp/MigraDoc + ZXing.Net, vector QR and Code-128, 50x25 mm and A4 multi-up, embedded open font.
   Done when: generated PDF scans correctly with a phone for 5 sample labels of each type.
 
-- [ ] **T-30 Reports and export jobs** · Tool: Copilot · Depends: T-22 to T-25
+- [x] **T-30 Reports and export jobs** · Tool: Copilot · Depends: T-22 to T-25
   Spec 8 reports for phases 1 and 2, filters by department, lab, course, period and semester; XLSX (ClosedXML) and PDF; background export jobs.
-  Done when: stock register totals equal ledger-derived totals on seeded data; cost columns hidden without `cost.view`; archived labs appear in reports for periods when they were active.
+  Guide 4.11 (sessions, course filter, as-of snapshot, `avg_cost_after`).
+  Done when: stock register totals equal ledger-derived totals on seeded data; cost columns hidden without `cost.view`; archived labs appear in reports for periods when they were active; a consumption cost uses the average at the time of consumption, not today's.
 
 - [ ] **T-30a Fast text search** · Tool: Copilot · Depends: T-30
   Guide 4.12. Enable `pg_trgm`; trigram GIN indexes on `students.full_name`, `items.name` and `items.sku`; item list search becomes case-insensitive; new `GET /api/students/search?q=` for staff.

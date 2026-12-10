@@ -44,6 +44,8 @@ public static class LedgerHash
 
             writer.WriteString("notes", row.Notes);
             writer.WriteString("created_at", FormatUtc(row.CreatedAt));
+            if (row.AvgCostAfter is decimal averageCost)
+                writer.WriteString("avg_cost_after", averageCost.ToString("F4", CultureInfo.InvariantCulture));
             writer.WriteEndObject();
             writer.Flush();
         }

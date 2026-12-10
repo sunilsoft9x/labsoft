@@ -7,12 +7,14 @@ using LabSoft.Infrastructure.Seeding;
 using LabSoft.Infrastructure.Ledger;
 using LabSoft.Infrastructure.Stock;
 using LabSoft.Infrastructure.Notifications;
+using LabSoft.Infrastructure.Reports;
 using LabSoft.WebApi.Authorization;
 using LabSoft.WebApi.Inventory;
 using LabSoft.WebApi.Authentication;
 using LabSoft.WebApi.Middleware;
 using LabSoft.WebApi.Organization;
 using LabSoft.WebApi.Students;
+using LabSoft.WebApi.Reports;
 using LabSoft.WebApi;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
@@ -85,6 +87,10 @@ static string RequireConnectionString(IServiceProvider services) =>
         builder.Services.AddScoped<ReminderJobs>();
         builder.Services.AddScoped<LowStockDigestJob>();
         builder.Services.AddScoped<IntegrityJob>();
+        builder.Services.AddScoped<ReportService>();
+        builder.Services.AddScoped<ReportExportWorker>();
+        builder.Services.AddSingleton<ReportRenderer>();
+        builder.Services.AddScoped<IReportExportQueue, HangfireReportExportQueue>();
         builder.Services.AddScoped<IMailSender>(sp =>
         {
             var configuration = sp.GetRequiredService<IConfiguration>();
@@ -293,6 +299,7 @@ if (!migrate && !seed)
     app.MapPurchaseOrderEndpoints();
     app.MapLabLifecycleEndpoints();
     app.MapStocktakeEndpoints();
+    app.MapReportEndpoints();
 }
 
 app.Run();

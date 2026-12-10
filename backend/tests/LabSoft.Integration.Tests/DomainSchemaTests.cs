@@ -38,12 +38,13 @@ public sealed class DomainSchemaTests
             ["notification_outbox"] = ["id", "dedupe_key", "template", "to_addr", "cc_addrs", "payload", "status", "attempts", "next_attempt_at", "sent_at", "last_error", "created_at"],
             ["purchase_order_lines"] = ["id", "po_id", "item_id", "qty_ordered", "qty_received", "unit_cost"],
             ["purchase_orders"] = ["id", "lab_id", "po_number", "vendor_name", "status", "requested_by", "approved_by", "approved_at", "invoice_number", "invoice_date", "notes", "created_at"],
+            ["report_export_jobs"] = ["id", "owner_id", "report_type", "format", "filters_json", "lab_ids", "cost_lab_ids", "status", "created_at", "completed_at", "file_contents"],
             ["refresh_tokens"] = ["id", "user_id", "family_id", "token_hash", "expires_at", "used_at", "revoked_at", "device_label", "created_at"],
             ["staff_department_roles"] = ["user_id", "department_id", "role"],
             ["staff_lab_roles"] = ["user_id", "lab_id", "role", "absent_until"],
             ["staff_permission_overrides"] = ["user_id", "lab_id", "permission", "effect", "set_by", "set_at"],
             ["staff_users"] = ["id", "email", "google_sub", "full_name", "is_super_admin", "is_active", "created_at", "updated_at"],
-            ["stock_ledger"] = ["seq", "lab_id", "department_id", "item_id", "asset_unit_id", "action", "delta_total", "delta_available", "total_after", "available_after", "ref_type", "ref_id", "actor_id", "client_ip", "notes", "created_at", "prev_hash", "row_hash"],
+            ["stock_ledger"] = ["seq", "lab_id", "department_id", "item_id", "asset_unit_id", "action", "delta_total", "delta_available", "total_after", "available_after", "avg_cost_after", "ref_type", "ref_id", "actor_id", "client_ip", "notes", "created_at", "prev_hash", "row_hash"],
             ["stocktake_lines"] = ["stocktake_id", "item_id", "counted_qty", "expected_available", "snapshot_sequence", "counted_asset_unit_ids", "expected_asset_unit_ids"],
             ["stocktakes"] = ["id", "lab_id", "location_id", "status", "counted_by", "counted_at", "applied_by", "applied_at", "reason", "notes"],
             ["storage_locations"] = ["id", "lab_id", "level", "parent_id", "code", "description", "is_active"],
@@ -70,6 +71,7 @@ public sealed class DomainSchemaTests
         "ck_labs_status", "ck_notification_outbox_status",
         "ck_purchase_order_lines_qty_ordered", "ck_purchase_order_lines_qty_received",
         "ck_purchase_order_lines_unit_cost", "ck_purchase_orders_approver", "ck_purchase_orders_status",
+        "ck_report_export_jobs_status",
         "ck_serialised", "ck_staff_department_roles_role", "ck_staff_lab_roles_role",
         "ck_staff_permission_overrides_effect", "ck_staff_users_email",
         "ck_stocktake_lines_counted_qty", "ck_stocktakes_status",
@@ -171,7 +173,8 @@ public sealed class DomainSchemaTests
                 "asset_units.acquisition_cost|14|2",
                 "departments.writeoff_escalation_value|14|2",
                 "items.avg_unit_cost|14|4",
-                "purchase_order_lines.unit_cost|14|4"
+                "purchase_order_lines.unit_cost|14|4",
+                "stock_ledger.avg_cost_after|14|4"
             }.Order(),
             moneyPrecisions.Order());
 
@@ -188,10 +191,10 @@ public sealed class DomainSchemaTests
         Assert.All(EnumColumns, column => Assert.Equal("text", specialColumnTypes[column]));
 
         var idTypes = await ReadIdTypes(postgres.GetConnectionString());
-        Assert.Equal(20, idTypes.Length);
+        Assert.Equal(21, idTypes.Length);
         Assert.All(idTypes, type => Assert.Equal("uuid", type));
         var idDefaults = await ReadIdDefaults(postgres.GetConnectionString());
-        Assert.Equal(20, idDefaults.Length);
+        Assert.Equal(21, idDefaults.Length);
         Assert.All(idDefaults, value => Assert.Contains("uuidv7()", value, StringComparison.Ordinal));
 
         var identityColumns = await ReadIdentityColumns(postgres.GetConnectionString());
@@ -304,7 +307,7 @@ public sealed class DomainSchemaTests
             SELECT table_name, column_name, numeric_precision, numeric_scale
             FROM information_schema.columns
             WHERE table_schema = 'public'
-              AND column_name IN ('writeoff_escalation_value', 'acquisition_cost', 'avg_unit_cost', 'unit_cost')
+              AND column_name IN ('writeoff_escalation_value', 'acquisition_cost', 'avg_unit_cost', 'unit_cost', 'avg_cost_after')
             ORDER BY table_name, column_name
             """,
             reader => $"{reader.GetString(0)}.{reader.GetString(1)}|{reader.GetInt32(2)}|{reader.GetInt32(3)}");

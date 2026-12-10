@@ -1383,6 +1383,74 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                     b.ToTable("refresh_tokens", (string)null);
                 });
 
+            modelBuilder.Entity("LabSoft.Domain.Entities.ReportExportJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.PrimitiveCollection<Guid[]>("CostLabIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("cost_lab_ids");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<byte[]>("FileContents")
+                        .HasColumnType("bytea")
+                        .HasColumnName("file_contents");
+
+                    b.Property<string>("FiltersJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("filters_json");
+
+                    b.Property<string>("Format")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("format");
+
+                    b.PrimitiveCollection<Guid[]>("LabIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("lab_ids");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.Property<string>("ReportType")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("report_type");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_report_export_jobs");
+
+                    b.HasIndex("OwnerId")
+                        .HasDatabaseName("ix_report_export_jobs_owner_id");
+
+                    b.ToTable("report_export_jobs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_report_export_jobs_status", "status IN ('Pending','Completed','Failed')");
+                        });
+                });
+
             modelBuilder.Entity("LabSoft.Domain.Entities.StaffDepartmentRole", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -1571,6 +1639,11 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                         .HasPrecision(12, 3)
                         .HasColumnType("numeric(12,3)")
                         .HasColumnName("available_after");
+
+                    b.Property<decimal?>("AvgCostAfter")
+                        .HasPrecision(14, 4)
+                        .HasColumnType("numeric(14,4)")
+                        .HasColumnName("avg_cost_after");
 
                     b.Property<IPAddress>("ClientIp")
                         .HasColumnType("inet")
@@ -2316,6 +2389,16 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("fk_refresh_tokens_staff_users_user_id");
+                });
+
+            modelBuilder.Entity("LabSoft.Domain.Entities.ReportExportJob", b =>
+                {
+                    b.HasOne("LabSoft.Domain.Entities.StaffUser", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_report_export_jobs_staff_users_owner_id");
                 });
 
             modelBuilder.Entity("LabSoft.Domain.Entities.StaffDepartmentRole", b =>

@@ -88,7 +88,7 @@ public sealed class DbScopeMiddleware(RequestDelegate next)
                     student => student.Id == userId && student.IsActive,
                     cancellationToken))
             {
-                return new DatabaseScope([], BypassRls: false, StudentId: userId);
+                return new DatabaseScope([], BypassRls: false, StudentId: userId, UserId: userId);
             }
 
             return new DatabaseScope([], BypassRls: false);
@@ -96,7 +96,7 @@ public sealed class DbScopeMiddleware(RequestDelegate next)
 
         if (user.IsSuperAdmin)
         {
-            return new DatabaseScope([], BypassRls: true);
+            return new DatabaseScope([], BypassRls: true, UserId: userId);
         }
 
         var assignedLabs = await db.StaffLabRoles
@@ -115,7 +115,7 @@ public sealed class DbScopeMiddleware(RequestDelegate next)
             .Select(lab => lab.Id)
             .ToListAsync(cancellationToken);
 
-        return new DatabaseScope(assignedLabs.Concat(departmentLabs).Distinct().ToArray(), BypassRls: false);
+        return new DatabaseScope(assignedLabs.Concat(departmentLabs).Distinct().ToArray(), BypassRls: false, UserId: userId);
     }
 
     private sealed record BufferedResponse(int StatusCode, Dictionary<string, StringValues> Headers, byte[] Body);

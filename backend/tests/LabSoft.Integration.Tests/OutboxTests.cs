@@ -9,6 +9,7 @@ using LabSoft.Domain;
 using LabSoft.Domain.Entities;
 using LabSoft.Infrastructure.Notifications;
 using LabSoft.Infrastructure.Persistence;
+using LabSoft.Infrastructure.Reports;
 using LabSoft.Infrastructure.Stock;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Hosting;
@@ -222,6 +223,7 @@ public sealed class OutboxTests(OutboxFixture fixture) : IClassFixture<OutboxFix
         Assert.Contains("outbox", recurringJobs);
         Assert.Contains("hourly-reminders", recurringJobs);
         Assert.Contains("days-reminders", recurringJobs);
+        Assert.Contains("report-export-cleanup", recurringJobs);
         var hourlySchedule = connection.GetAllEntriesFromHash("recurring-job:hourly-reminders");
         Assert.Equal("*/5 * * * *", hourlySchedule["Cron"]);
         Assert.Equal("Asia/Kolkata", hourlySchedule["TimeZoneId"]);
@@ -246,6 +248,28 @@ public sealed class OutboxTests(OutboxFixture fixture) : IClassFixture<OutboxFix
         using var http = new HttpClient { BaseAddress = new Uri($"http://{fixture.Mailpit.Hostname}:{fixture.Mailpit.GetMappedPublicPort(8025)}") };
         using var listing = await http.GetFromJsonAsync<JsonDocument>("/api/v1/messages");
         Assert.Equal(1, listing!.RootElement.GetProperty("total").GetInt32());
+
+        var labId = await db.Items.Where(value => value.Id == item).Select(value => value.LabId).SingleAsync();
+        var export = new ReportExportJob
+        {
+            OwnerId = fixture.Stock.InchargeId, ReportType = "stock-register", Format = "xlsx",
+            FiltersJson = JsonSerializer.Serialize(new ReportFilters(To: DateTimeOffset.UtcNow.AddMinutes(1))),
+            LabIds = [labId], CostLabIds = [labId], CreatedAt = DateTime.UtcNow
+        };
+        db.ReportExportJobs.Add(export);
+        await db.SaveChangesAsync();
+        using (var scope = factory.Services.CreateScope())
+            scope.ServiceProvider.GetRequiredService<IReportExportQueue>().Enqueue(export.Id);
+        var exportDeadline = DateTime.UtcNow.AddSeconds(45);
+        ReportExportJob? result;
+        do
+        {
+            result = await db.ReportExportJobs.AsNoTracking().SingleAsync(job => job.Id == export.Id);
+            if (result.Status == "Completed") break;
+            await Task.Delay(250);
+        } while (DateTime.UtcNow < exportDeadline);
+        Assert.Equal("Completed", result.Status);
+        Assert.NotEmpty(result.FileContents!);
     }
 
     private sealed class BlockingSender : IMailSender, IMailSession

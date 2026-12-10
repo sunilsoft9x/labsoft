@@ -5,7 +5,7 @@ using Npgsql;
 
 namespace LabSoft.Infrastructure.Persistence;
 
-public sealed record DatabaseScope(IReadOnlyCollection<Guid> LabIds, bool BypassRls, Guid? StudentId = null);
+public sealed record DatabaseScope(IReadOnlyCollection<Guid> LabIds, bool BypassRls, Guid? StudentId = null, Guid? UserId = null);
 
 public sealed class TxRunner(AppDbContext db, ILogger<TxRunner> logger)
 {
@@ -41,6 +41,10 @@ public sealed class TxRunner(AppDbContext db, ILogger<TxRunner> logger)
                 var studentId = scope.StudentId?.ToString("D") ?? string.Empty;
                 await db.Database.ExecuteSqlInterpolatedAsync(
                     $"SELECT set_config('app.student_id', {studentId}, true)",
+                    cancellationToken);
+                var userId = scope.UserId?.ToString("D") ?? string.Empty;
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT set_config('app.user_id', {userId}, true)",
                     cancellationToken);
 
                 var result = await operation(cancellationToken);

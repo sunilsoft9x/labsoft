@@ -296,6 +296,7 @@ public sealed class ReturnsApiTests : IAsyncLifetime
             }));
             builder.ConfigureServices(services =>
             {
+                services.Remove(services.Single(descriptor => descriptor.ImplementationType == typeof(LabSoft.WebApi.OutboxScheduler)));
                 services.RemoveAll<IConfigurationManager<OpenIdConnectConfiguration>>();
                 services.AddSingleton<IConfigurationManager<OpenIdConnectConfiguration>>(new TestDiscovery(configuration));
             });
