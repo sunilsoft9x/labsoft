@@ -11,32 +11,27 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-used_subnets="$(docker network inspect $(docker network ls -q) \
-  --format '{{range .IPAM.Config}}{{.Subnet}}{{"\n"}}{{end}}' 2>/dev/null || true)"
-export INTERNAL_SUBNET="$(
-  python3 -c '
-import ipaddress
-import sys
-
-used = []
+# The stack uses the fixed internal subnet 172.30.0.0/24, which the nginx
+# tunnel allowlist and Proxy__NginxIp depend on. Fail early and clearly if
+# another Docker network on this host already overlaps it.
+overlap="$(docker network inspect $(docker network ls -q) \
+  --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null | python3 -c '
+import ipaddress, sys
+want = ipaddress.ip_network("172.30.0.0/24")
 for line in sys.stdin:
-    try:
-        used.append(ipaddress.ip_network(line.strip(), strict=False))
-    except ValueError:
-        pass
-for octet in range(254, 0, -1):
-    candidate = ipaddress.ip_network(f"10.{octet}.0.0/24")
-    if not any(candidate.overlaps(network) for network in used):
-        print(candidate)
-        break
-else:
-    raise SystemExit("No unused 10.x.0.0/24 Docker subnet is available.")
-' <<<"$used_subnets"
-)"
-ip_prefix="${INTERNAL_SUBNET%%/*}"
-ip_prefix="${ip_prefix%.*}"
-export NGINX_INTERNAL_IP="$ip_prefix.10"
-export API_INTERNAL_IP="$ip_prefix.20"
+    name, *subnets = line.split()
+    for subnet in subnets:
+        try:
+            if ipaddress.ip_network(subnet, strict=False).overlaps(want) and name != "labsoft-smoke_internal":
+                print(f"{name} ({subnet})")
+        except ValueError:
+            pass
+' || true)"
+if [[ -n "$overlap" ]]; then
+  echo "FAIL: Docker network(s) overlapping 172.30.0.0/24: $overlap" >&2
+  echo "Stop that stack or run: docker network rm <name>, then re-run this script." >&2
+  exit 1
+fi
 
 WORK="$(mktemp -d "$HOME/labsoft-smoke.XXXXXX")"
 export COMPOSE_PROJECT_NAME="labsoft-smoke"

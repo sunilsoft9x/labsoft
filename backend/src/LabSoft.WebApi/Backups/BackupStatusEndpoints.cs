@@ -51,12 +51,13 @@ public static partial class BackupStatusEndpoints
         ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
-        if (request is null || !IsValid(request))
+        var authorization = context.Request.Headers.Authorization.ToString();
+        var suppliedToken = authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+            ? authorization["Bearer ".Length..]
+            : string.Empty;
+        if (suppliedToken.Length == 0)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["request"] = ["Destination, size, error, or file name is invalid."]
-            });
+            return TypedResults.Unauthorized();
         }
 
         var tokenFile = configuration["Backup:HostTokenFile"] ?? DefaultHostTokenFile;
@@ -78,13 +79,18 @@ public static partial class BackupStatusEndpoints
             return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
 
-        var authorization = context.Request.Headers.Authorization.ToString();
-        var suppliedToken = authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
-            ? authorization["Bearer ".Length..]
-            : string.Empty;
         if (string.IsNullOrEmpty(expectedToken) || !TokensMatch(expectedToken, suppliedToken))
         {
             return TypedResults.Unauthorized();
+        }
+
+        // Validate only after the caller has proved it holds the backup host token.
+        if (request is null || !IsValid(request))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["request"] = ["Destination, size, error, or file name is invalid."]
+            });
         }
 
         await service.RecordAsync(

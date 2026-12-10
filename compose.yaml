@@ -65,7 +65,7 @@ services:
       TZ: UTC
       ConnectionStrings__DbFile: /run/secrets/db_app_conn
       DataProtection__KeysPath: /var/lib/labsoft/keys
-      Proxy__NginxIp: ${NGINX_INTERNAL_IP:-172.30.0.10}
+      Proxy__NginxIp: 172.30.0.10
       Smtp__Host: ${SMTP_HOST:-smtp-relay.gmail.com}
       Smtp__Port: ${SMTP_PORT:-587}
       Smtp__From: ${SMTP_FROM:-labsoft-noreply@chitkara.edu.in}
@@ -80,7 +80,7 @@ services:
       postgres: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
     networks:
-      internal: { ipv4_address: "${API_INTERNAL_IP:-172.30.0.20}" }
+      internal: { ipv4_address: 172.30.0.20 }
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
       interval: 15s
@@ -111,7 +111,7 @@ services:
     depends_on:
       api: { condition: service_healthy }
     networks:
-      internal: { ipv4_address: "${NGINX_INTERNAL_IP:-172.30.0.10}" }
+      internal: { ipv4_address: 172.30.0.10 }
     restart: unless-stopped
 
   cloudflared:
@@ -160,7 +160,7 @@ networks:
   internal:
     ipam:
       config:
-        - subnet: "${INTERNAL_SUBNET:-172.30.0.0/24}"
+        - subnet: 172.30.0.0/24
 
 volumes:
   pgdata: {}
