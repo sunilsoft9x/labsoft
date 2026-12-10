@@ -68,7 +68,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Items CRUD (cost hidden without `cost.view`), almirah/shelf/box tree, `GET /api/labs/{labId}/scan/{code}` resolving lab-scoped `LS1:I:`, `LS1:A:`, `LS1:L:` codes and roll numbers / ID-card values (Spec 4.3).
   Done when: each code type resolves to the right typed result; an item from another lab is not found.
 
-- [ ] **T-14 StockService: issue (Hourly basket)** · Tool: Copilot · Depends: T-07, T-08, T-10, T-12, T-13 · Risk: High
+- [x] **T-14 StockService: issue (Hourly basket)** · Tool: Copilot · Depends: T-07, T-08, T-10, T-12, T-13 · Risk: High
   `IssueAsync` from Guide 4.4: holds check, ordered row locks, serialised units, limits, due date, ledger, outbox receipt.
   Done when: integration tests pass for single and multi-line baskets; **concurrency test** (Guide 7): 50 parallel single-unit issues against available 10 gives exactly 10 successes and 10 ledger rows; two baskets locking shared items in opposite order never surface a deadlock.
 

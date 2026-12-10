@@ -41,7 +41,7 @@ public sealed class StockService(
         if (await db.StudentHolds.AnyAsync(h => h.StudentId == student.Id && h.ClearedAt == null &&
                 (h.LabId == null || h.LabId == lab.Id), cancellationToken))
             throw new IssueConflictException("student_hold", "Student has an active hold.");
-        if (command.Lines is null || command.Lines.Count == 0 ||
+        if (command.Lines is null || command.Lines.Count == 0 || command.Lines.Any(line => line is null) ||
             !Enum.IsDefined(command.IdentificationMethod))
             throw new IssueConflictException("invalid_issue", "A basket and identification method are required.");
 
@@ -58,7 +58,7 @@ public sealed class StockService(
         foreach (var line in command.Lines)
         {
             var item = items[line.ItemId];
-            StockMath.ValidateQuantity(line.Qty, units[item.UnitCode].AllowsFraction && item.Kind == ItemKind.Consumable);
+            StockMath.ValidateQuantity(line.Qty, units[item.UnitCode].AllowsFraction);
             if (decimal.Round(line.Qty, 3) != line.Qty || line.Qty >= 1_000_000_000m)
                 throw new IssueConflictException("invalid_quantity", "Quantity exceeds the supported precision.");
             if ((item.Tracking == ItemTracking.Serialised &&
@@ -70,6 +70,9 @@ public sealed class StockService(
             .Select(line => line.AssetUnitId!.Value).ToArray();
         if (assetIds.Distinct().Count() != assetIds.Length)
             throw new IssueConflictException("invalid_asset", "An asset cannot occur twice in a basket.");
+        if (command.CourseId is Guid courseId &&
+            !await db.Courses.AsNoTracking().AnyAsync(course => course.Id == courseId && course.IsActive, cancellationToken))
+            throw new IssueConflictException("invalid_course", "Course not found or inactive.");
 
         var basket = command.Lines.GroupBy(line => line.ItemId)
             .ToDictionary(group => group.Key, group => group.Sum(line => line.Qty));

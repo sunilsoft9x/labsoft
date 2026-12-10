@@ -112,6 +112,8 @@ public sealed class AuthenticationTests : IAsyncLifetime
             {
                 services.RemoveAll<IConfigurationManager<OpenIdConnectConfiguration>>();
                 services.AddSingleton<IConfigurationManager<OpenIdConnectConfiguration>>(new TestDiscovery(configuration));
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(new FixedIssueClock());
             });
         });
     }
@@ -813,6 +815,7 @@ public sealed class AuthenticationTests : IAsyncLifetime
             unitCode = "pcs",
             locationId = boxId,
             minThreshold = 2m,
+            maxQtyPerStudent = 4m,
             batchNo = (string?)null,
             expiryDate = (DateOnly?)null,
             totalQty = 9m,
@@ -830,6 +833,8 @@ public sealed class AuthenticationTests : IAsyncLifetime
         Assert.Equal(0m, persistedItem.TotalQty);
         Assert.Equal(0m, persistedItem.AvailableQty);
         Assert.Equal(0m, persistedItem.AverageUnitCost);
+        Assert.Equal(4m, persistedItem.MaxQtyPerStudent);
+        Assert.Equal(4m, createdItem.GetProperty("maxQtyPerStudent").GetDecimal());
 
         var updateItemResponse = await Mutate(incharge, HttpMethod.Put,
             $"/api/labs/{labId}/items/{createdItemId}", new
@@ -843,6 +848,7 @@ public sealed class AuthenticationTests : IAsyncLifetime
                 unitCode = "pcs",
                 locationId = boxId,
                 minThreshold = 3m,
+                maxQtyPerStudent = 5m,
                 batchNo = (string?)null,
                 expiryDate = (DateOnly?)null,
                 totalQty = 7m,
@@ -853,6 +859,7 @@ public sealed class AuthenticationTests : IAsyncLifetime
         var getItemResponse = await incharge.GetFromJsonAsync<JsonElement>(
             $"/api/labs/{labId}/items/{createdItemId}");
         Assert.Equal("Updated item", getItemResponse.GetProperty("name").GetString());
+        Assert.Equal(5m, getItemResponse.GetProperty("maxQtyPerStudent").GetDecimal());
         await using (var verifyUpdate = NewOwnerContext())
         {
             var updatedItem = await verifyUpdate.Items.AsNoTracking()
@@ -861,6 +868,9 @@ public sealed class AuthenticationTests : IAsyncLifetime
             Assert.Equal(0m, updatedItem.AvailableQty);
             Assert.Equal(3m, updatedItem.MinThreshold);
             Assert.Equal(0m, updatedItem.AverageUnitCost);
+            Assert.Equal(5m, updatedItem.MaxQtyPerStudent);
+            Assert.Equal(2, await verifyUpdate.AdminAuditLog.CountAsync(entry =>
+                entry.EntityId == createdItemId && entry.Action == "item.limit.update"));
         }
 
         var createdAlmirahResponse = await Mutate(incharge, HttpMethod.Post,
@@ -905,6 +915,127 @@ public sealed class AuthenticationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task HourlyIssue_EnforcesHoldsPermissionsAssetsRollbackAndIdempotency()
+    {
+        var itemId = Guid.CreateVersion7();
+        var assetId = Guid.CreateVersion7();
+        var holdId = Guid.CreateVersion7();
+        await using (var db = NewOwnerContext())
+        {
+            db.Units.Add(new Unit { Code = "pcs", Label = "Pieces" });
+            var item = new Item
+            {
+                Id = itemId, LabId = labId, Sku = "ISSUE-ASSET", Name = "Asset",
+                Category = "Test", Kind = ItemKind.Returnable,
+                Tracking = ItemTracking.Serialised, UnitCode = "pcs"
+            };
+            db.Items.Add(item);
+            db.AssetUnits.Add(new AssetUnit { Id = assetId, ItemId = itemId, LabId = labId, AssetTag = "ISSUE-ASSET-1" });
+            db.StudentHolds.Add(new StudentHold { Id = holdId, StudentId = studentId, Reason = StudentHoldReason.Manual });
+            await db.SaveChangesAsync();
+            await new LedgerWriter(db).ApplyAsync(item, null, StockAction.OpeningBalance,
+                1, 1, "test", Guid.NewGuid(), departmentId);
+            await db.SaveChangesAsync();
+        }
+
+        using var incharge = CreateClient();
+        using var observer = CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await Login(incharge, IssueToken())).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Login(observer,
+            IssueToken(email: "observer@chitkara.edu.in", subject: "observer-subject"))).StatusCode);
+        var path = $"/api/labs/{labId}/issues";
+        var request = new
+        {
+            studentId, courseId = (Guid?)null, identificationMethod = "RollNoTyped",
+            durationMinutes = (int?)null, purpose = "Test",
+            lines = new[] { new { itemId, qty = 1m, assetUnitId = (Guid?)assetId } }
+        };
+        Assert.Equal(HttpStatusCode.Forbidden, (await Mutate(observer, HttpMethod.Post, path, request)).StatusCode);
+        var held = await Mutate(incharge, HttpMethod.Post, path, request);
+        Assert.Equal(HttpStatusCode.Conflict, held.StatusCode);
+        Assert.Equal("student_hold", (await held.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
+        await using (var db = NewOwnerContext())
+        {
+            var hold = await db.StudentHolds.SingleAsync(h => h.Id == holdId);
+            hold.ClearedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync();
+        }
+
+        var invalid = new
+        {
+            studentId, courseId = (Guid?)null, identificationMethod = "IdCardScan",
+            lines = new[]
+            {
+                new { itemId, qty = 1m, assetUnitId = (Guid?)assetId },
+                new { itemId, qty = 1m, assetUnitId = (Guid?)Guid.NewGuid() }
+            }
+        };
+        Assert.Equal(HttpStatusCode.Conflict, (await Mutate(incharge, HttpMethod.Post, path, invalid)).StatusCode);
+        var missingAsset = new
+        {
+            studentId, courseId = (Guid?)null, identificationMethod = "IdCardScan",
+            lines = new[] { new { itemId, qty = 1m, assetUnitId = (Guid?)Guid.NewGuid() } }
+        };
+        var missingAssetResponse = await Mutate(incharge, HttpMethod.Post, path, missingAsset);
+        Assert.Equal(HttpStatusCode.Conflict, missingAssetResponse.StatusCode);
+        Assert.Equal("invalid_asset", (await missingAssetResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
+        var nullLine = new { studentId, identificationMethod = "IdCardScan", lines = new object?[] { null } };
+        Assert.Equal(HttpStatusCode.Conflict, (await Mutate(incharge, HttpMethod.Post, path, nullLine)).StatusCode);
+        await using (var db = NewOwnerContext())
+        {
+            Assert.Equal(1m, (await db.Items.SingleAsync(i => i.Id == itemId)).AvailableQty);
+            Assert.Equal(AssetUnitStatus.Available, (await db.AssetUnits.SingleAsync(a => a.Id == assetId)).Status);
+            Assert.Equal(0, await db.StockLedger.CountAsync(l => l.ItemId == itemId && l.Action == StockAction.Issue));
+            Assert.Empty(await db.NotificationOutbox.ToListAsync());
+        }
+
+        var key = Guid.NewGuid().ToString();
+        var first = await Mutate(incharge, HttpMethod.Post, path, request, key);
+        var repeated = await Mutate(incharge, HttpMethod.Post, path, request, key);
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, repeated.StatusCode);
+        var firstBody = await first.Content.ReadFromJsonAsync<JsonElement>();
+        var repeatBody = await repeated.Content.ReadFromJsonAsync<JsonElement>();
+        var createdId = firstBody.GetProperty("id").GetGuid();
+        Assert.Equal(createdId, repeatBody.GetProperty("id").GetGuid());
+        await using var verify = NewOwnerContext();
+        Assert.Equal(0m, (await verify.Items.SingleAsync(i => i.Id == itemId)).AvailableQty);
+        Assert.Equal(AssetUnitStatus.Issued, (await verify.AssetUnits.SingleAsync(a => a.Id == assetId)).Status);
+        Assert.Single(await verify.IssueLines.Where(l => l.IssueId == createdId && l.AssetUnitId == assetId).ToListAsync());
+        Assert.Single(await verify.StockLedger.Where(l => l.ItemId == itemId && l.Action == StockAction.Issue).ToListAsync());
+        Assert.Single(await verify.NotificationOutbox.Where(o => o.DedupeKey == $"issue-receipt:{createdId}").ToListAsync());
+    }
+
+    [Fact]
+    public async Task ItemLimit_RejectsInvalidValuesAndCanBeCleared()
+    {
+        await using (var db = NewOwnerContext())
+        {
+            db.Units.Add(new Unit { Code = "pcs", Label = "Pieces" });
+            await db.SaveChangesAsync();
+        }
+        using var incharge = CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await Login(incharge, IssueToken())).StatusCode);
+        var path = $"/api/labs/{labId}/items";
+        object Item(decimal? limit) => new
+        {
+            sku = "LIMIT-TEST", name = "Limit test", category = "Test",
+            kind = "Returnable", tracking = "Bulk", unitCode = "pcs",
+            minThreshold = 0m, maxQtyPerStudent = limit
+        };
+        Assert.Equal(HttpStatusCode.BadRequest, (await Mutate(incharge, HttpMethod.Post, path, Item(0))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Mutate(incharge, HttpMethod.Post, path, Item(1.0001m))).StatusCode);
+        var created = await Mutate(incharge, HttpMethod.Post, path, Item(2));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var update = await Mutate(incharge, HttpMethod.Put, $"{path}/{id}", Item(null));
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await update.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("maxQtyPerStudent").ValueKind);
+        await using var verify = NewOwnerContext();
+        Assert.Null((await verify.Items.SingleAsync(i => i.Id == id)).MaxQtyPerStudent);
+    }
+
+    [Fact]
     public async Task OpenApiDocument_ListsInventoryEndpoints()
     {
         using var client = CreateClient();
@@ -919,13 +1050,13 @@ public sealed class AuthenticationTests : IAsyncLifetime
         Assert.True(paths.TryGetProperty("/api/labs/{labId}/locations", out _));
     }
 
-    private static async Task<HttpResponseMessage> Mutate(HttpClient client, HttpMethod method, string path, object? body = null)
+    private static async Task<HttpResponseMessage> Mutate(HttpClient client, HttpMethod method, string path, object? body = null, string? idempotencyKey = null)
     {
         var antiforgery = await client.GetFromJsonAsync<AntiforgeryResponse>("/api/antiforgery");
         using var request = new HttpRequestMessage(method, path);
         if (body is not null) request.Content = JsonContent.Create(body);
         request.Headers.Add("X-CSRF-TOKEN", antiforgery!.RequestToken);
-        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        request.Headers.Add("Idempotency-Key", idempotencyKey ?? Guid.NewGuid().ToString());
         return await client.SendAsync(request);
     }
 
@@ -992,5 +1123,10 @@ public sealed class AuthenticationTests : IAsyncLifetime
     {
         public Task<OpenIdConnectConfiguration> GetConfigurationAsync(CancellationToken cancel) => Task.FromResult(configuration);
         public void RequestRefresh() { }
+    }
+
+    private sealed class FixedIssueClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2026, 12, 7, 6, 0, 0, TimeSpan.Zero);
     }
 }

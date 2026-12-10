@@ -90,6 +90,33 @@ public sealed class StockIssueTests(StockIssueFixture fixture) : IClassFixture<S
         Assert.Equal(1, await db.StockLedger.CountAsync(l => l.ItemId == item && l.Action == StockAction.Issue));
     }
 
+    [Fact]
+    public async Task ReportedIncidentQuantity_DoesNotCountTowardLimit()
+    {
+        var item = await fixture.CreateItemAsync(10, 5);
+        var issue = await fixture.IssueAsync([new(item, 3, null)]);
+        await fixture.ReportIncidentAsync(issue.Id, 1);
+        await fixture.IssueAsync([new(item, 3, null)]);
+        var error = await Assert.ThrowsAsync<IssueLimitExceededException>(
+            () => fixture.IssueAsync([new(item, 1, null)]));
+        Assert.Equal(5, error.Outstanding);
+    }
+
+    [Fact]
+    public async Task FailedTransaction_RollsBackIssueLedgerStockAndOutbox()
+    {
+        var item = await fixture.CreateItemAsync(2);
+        await using var before = fixture.CreateDb();
+        var outboxCount = await before.NotificationOutbox.CountAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => fixture.IssueAsync([new(item, 1, null)], rollBack: true));
+        await using var db = fixture.CreateDb();
+        Assert.Equal(2, (await db.Items.SingleAsync(i => i.Id == item)).AvailableQty);
+        Assert.Empty(await db.IssueLines.Where(l => l.ItemId == item).ToListAsync());
+        Assert.Empty(await db.StockLedger.Where(l => l.ItemId == item && l.Action == StockAction.Issue).ToListAsync());
+        Assert.Equal(outboxCount, await db.NotificationOutbox.CountAsync());
+    }
+
     private async Task<bool> TryIssueAsync(IReadOnlyList<CreateIssueLine> lines)
     {
         try
@@ -146,16 +173,34 @@ public sealed class StockIssueFixture : IAsyncLifetime
         return item.Id;
     }
 
-    public async Task<IssueResult> IssueAsync(IReadOnlyList<CreateIssueLine> lines)
+    public async Task<IssueResult> IssueAsync(IReadOnlyList<CreateIssueLine> lines, bool rollBack = false)
     {
         await using var db = CreateDb();
         var current = new TestUser(staffId);
         var permissions = new PermissionService(db, new PermissionCache());
         var service = new StockService(db, new LabGuard(current, permissions), current, new LedgerWriter(db), Clock);
         var runner = new TxRunner(db, NullLogger<TxRunner>.Instance);
-        return await runner.RunAsync(new DatabaseScope([labId], false), token =>
-            service.IssueAsync(labId, new CreateIssueCommand(studentId, null,
-                IdentificationMethod.RollNoTyped, null, null, lines), cancellationToken: token));
+        return await runner.RunAsync(new DatabaseScope([labId], false), async token =>
+        {
+            var result = await service.IssueAsync(labId, new CreateIssueCommand(studentId, null,
+                IdentificationMethod.RollNoTyped, null, null, lines), cancellationToken: token);
+            if (rollBack) throw new InvalidOperationException("Test rollback after save.");
+            return result;
+        });
+    }
+
+    public async Task ReportIncidentAsync(Guid issueId, decimal quantity)
+    {
+        await using var db = CreateDb();
+        var line = await db.IssueLines.SingleAsync(line => line.IssueId == issueId);
+        line.QuantityIncident = quantity;
+        db.Incidents.Add(new Incident
+        {
+            LabId = labId, IssueLineId = line.Id, Type = IncidentType.Damaged,
+            Quantity = quantity, Notes = "test", Status = IncidentStatus.Reported,
+            ReportedBy = staffId, ReportedAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
     }
 
     public async Task DisposeAsync() => await postgres.DisposeAsync();

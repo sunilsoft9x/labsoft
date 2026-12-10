@@ -148,7 +148,7 @@ public sealed class DomainSchemaTests
         Assert.Contains("asset_unit_id IS NOT NULL", openAssetIndex.Definition, StringComparison.Ordinal);
 
         var quantityPrecisions = await ReadQuantityPrecisions(postgres.GetConnectionString());
-        Assert.Equal(15, quantityPrecisions.Length);
+        Assert.Equal(16, quantityPrecisions.Length);
         Assert.All(quantityPrecisions, precision =>
         {
             Assert.Equal(12, precision.Precision);
@@ -281,7 +281,7 @@ public sealed class DomainSchemaTests
             FROM information_schema.columns
             WHERE table_schema = 'public'
               AND column_name IN (
-                  'total_qty', 'available_qty', 'min_threshold', 'qty_ordered', 'qty_received',
+                  'total_qty', 'available_qty', 'min_threshold', 'max_qty_per_student', 'qty_ordered', 'qty_received',
                   'qty_issued', 'qty_returned', 'qty_consumed', 'qty_incident', 'qty',
                   'delta_total', 'delta_available', 'total_after', 'available_after')
             """,
