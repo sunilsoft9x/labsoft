@@ -62,6 +62,28 @@ public sealed record StorageLocationResponse(
     string? Description,
     IReadOnlyList<StorageLocationResponse> Children);
 
+/// <summary>A unit of measurement from the catalogue.</summary>
+public sealed record UnitResponse(string Code, string Label, bool AllowsFraction);
+
+/// <summary>An append-only stock ledger entry for an item.</summary>
+public sealed record StockLedgerEntryResponse(
+    long Sequence,
+    Guid LabId,
+    Guid ItemId,
+    Guid? AssetUnitId,
+    string? AssetTag,
+    string Action,
+    decimal DeltaTotal,
+    decimal DeltaAvailable,
+    decimal TotalAfter,
+    decimal AvailableAfter,
+    string ReferenceType,
+    Guid ReferenceId,
+    Guid? ActorId,
+    string? ActorName,
+    string? Notes,
+    DateTime CreatedAt);
+
 /// <summary>A serialised asset returned by the scan API.</summary>
 public sealed record AssetUnitResponse(
     Guid Id,
@@ -108,6 +130,13 @@ public static class InventoryEndpoints
     {
         var routes = app.MapGroup("/api").RequireAuthorization();
 
+        routes.MapGet("/units", ListUnitsAsync)
+            .WithName("ListUnits")
+            .WithSummary("List configured units of measurement")
+            .WithDescription("Returns units of measurement visible to active staff.")
+            .Produces<IReadOnlyList<UnitResponse>>()
+            .Produces(StatusCodes.Status403Forbidden);
+
         routes.MapGet("/labs/{labId:guid}/scan/{code}", ScanAsync)
             .WithName("ScanCode")
             .WithSummary("Resolve an inventory label, asset label, storage label, or student ID")
@@ -147,6 +176,20 @@ public static class InventoryEndpoints
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status409Conflict);
+        routes.MapGet("/labs/{labId:guid}/items/{itemId:guid}/ledger", GetItemLedgerAsync)
+            .WithName("GetLabItemLedger")
+            .WithSummary("Get stock ledger entries for an item")
+            .WithDescription("Returns append-only stock ledger rows for the item in a readable laboratory.")
+            .Produces<IReadOnlyList<StockLedgerEntryResponse>>()
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound);
+        routes.MapGet("/labs/{labId:guid}/items/{itemId:guid}/assets", ListItemAssetsAsync)
+            .WithName("ListLabItemAssets")
+            .WithSummary("List serialised asset units for an item")
+            .WithDescription("Returns serialised asset units for an item, including cost only when the caller has cost.view.")
+            .Produces<IReadOnlyList<AssetUnitResponse>>()
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound);
 
         routes.MapGet("/labs/{labId:guid}/locations", ListLocationsAsync)
             .WithName("ListLabLocations")
@@ -164,6 +207,23 @@ public static class InventoryEndpoints
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status409Conflict);
+    }
+
+    private static async Task<IResult> ListUnitsAsync(
+        ICurrentUser currentUser,
+        AppDbContext db,
+        CancellationToken cancellationToken)
+    {
+        if (!await IsStaffAsync(currentUser, db, cancellationToken))
+        {
+            return TypedResults.Forbid();
+        }
+
+        var units = await db.Units.AsNoTracking()
+            .OrderBy(unit => unit.Code)
+            .Select(unit => new UnitResponse(unit.Code, unit.Label, unit.AllowsFraction))
+            .ToListAsync(cancellationToken);
+        return TypedResults.Ok<IReadOnlyList<UnitResponse>>(units);
     }
 
     private static async Task<IResult> ScanAsync(
@@ -523,6 +583,111 @@ public static class InventoryEndpoints
         var canViewCost = await permissions.HasAsync(
             currentUser.UserId, item.LabId, Perm.CostView, cancellationToken);
         return TypedResults.Ok(ItemDto(item, canViewCost));
+    }
+
+    private static async Task<IResult> GetItemLedgerAsync(
+        Guid labId,
+        Guid itemId,
+        int? limit,
+        ICurrentUser currentUser,
+        IPermissionService permissions,
+        AppDbContext db,
+        CancellationToken cancellationToken)
+    {
+        if (!await IsStaffAsync(currentUser, db, cancellationToken))
+        {
+            return TypedResults.Forbid();
+        }
+
+        var accessibleLabs = await permissions.LabsAsync(currentUser.UserId, cancellationToken);
+        if (!accessibleLabs.Contains(labId))
+        {
+            return TypedResults.NotFound();
+        }
+
+        var itemExists = await db.Items.AsNoTracking()
+            .AnyAsync(record => record.Id == itemId && record.LabId == labId, cancellationToken);
+        if (!itemExists)
+        {
+            return TypedResults.NotFound();
+        }
+
+        var take = Math.Clamp(limit ?? 200, 1, 500);
+        var entries = await (
+            from entry in db.StockLedger.AsNoTracking()
+            where entry.LabId == labId && entry.ItemId == itemId
+            join asset in db.AssetUnits.AsNoTracking() on entry.AssetUnitId equals asset.Id into assetGroup
+            from asset in assetGroup.DefaultIfEmpty()
+            join actor in db.StaffUsers.AsNoTracking() on entry.ActorId equals actor.Id into actorGroup
+            from actor in actorGroup.DefaultIfEmpty()
+            orderby entry.Sequence descending
+            select new StockLedgerEntryResponse(
+                entry.Sequence,
+                entry.LabId,
+                entry.ItemId,
+                entry.AssetUnitId,
+                asset != null ? asset.AssetTag : null,
+                entry.Action.ToString(),
+                entry.DeltaTotal,
+                entry.DeltaAvailable,
+                entry.TotalAfter,
+                entry.AvailableAfter,
+                entry.ReferenceType,
+                entry.ReferenceId,
+                entry.ActorId,
+                actor != null ? actor.FullName : null,
+                entry.Notes,
+                entry.CreatedAt))
+            .Take(take)
+            .ToListAsync(cancellationToken);
+
+        return TypedResults.Ok<IReadOnlyList<StockLedgerEntryResponse>>(entries);
+    }
+
+    private static async Task<IResult> ListItemAssetsAsync(
+        Guid labId,
+        Guid itemId,
+        ICurrentUser currentUser,
+        IPermissionService permissions,
+        AppDbContext db,
+        CancellationToken cancellationToken)
+    {
+        if (!await IsStaffAsync(currentUser, db, cancellationToken))
+        {
+            return TypedResults.Forbid();
+        }
+
+        var accessibleLabs = await permissions.LabsAsync(currentUser.UserId, cancellationToken);
+        if (!accessibleLabs.Contains(labId))
+        {
+            return TypedResults.NotFound();
+        }
+
+        var item = await db.Items.AsNoTracking()
+            .SingleOrDefaultAsync(record => record.Id == itemId && record.LabId == labId, cancellationToken);
+        if (item is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        var canViewCost = await permissions.HasAsync(
+            currentUser.UserId, labId, Perm.CostView, cancellationToken);
+        var assets = await db.AssetUnits.AsNoTracking()
+            .Where(asset => asset.LabId == labId && asset.ItemId == itemId)
+            .OrderBy(asset => asset.AssetTag)
+            .Select(asset => new AssetUnitResponse(
+                asset.Id,
+                asset.ItemId,
+                asset.LabId,
+                asset.AssetTag,
+                asset.SerialNo,
+                asset.Status.ToString(),
+                item.Sku,
+                item.Name,
+                canViewCost ? asset.AcquisitionCost : null))
+            .ToListAsync(cancellationToken);
+
+        return TypedResults.Ok<IReadOnlyList<AssetUnitResponse>>(assets);
     }
 
     private static async Task<IResult> ListLocationsAsync(

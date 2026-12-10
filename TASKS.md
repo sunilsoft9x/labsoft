@@ -96,7 +96,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Guide 5.4.
   Done when: Playwright test settles a consumable and returns a serialised asset; preview text matches the server result.
 
-- [ ] **T-21 Items, storage and student portal screens** · Tool: Antigravity · Depends: T-13, T-18
+- [x] **T-21 Items, storage and student portal screens** · Tool: Antigravity · Depends: T-13, T-18
   `/items`, `/storage` tree, `/student` read-only portal with IST countdowns and phone editor, item ledger view.
   Done when: Playwright tests for each page pass; student account sees no staff navigation and gets 403 on any staff API.
 

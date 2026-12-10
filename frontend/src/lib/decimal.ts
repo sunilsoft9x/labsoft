@@ -83,3 +83,34 @@ export function addQuantities(a: string, b: string): string | null {
   }
   return formatQuantity(aT + bT);
 }
+
+/**
+ * Normalizes a non-negative quantity value returned by the API (number or string)
+ * into a 3-decimal display string using integer thousandths.
+ */
+export function formatApiQuantity(value: number | string | null | undefined): string {
+  if (value === null || value === undefined) {
+    return '—';
+  }
+  return formatDisplayQuantity(String(value));
+}
+
+/**
+ * Formats a signed delta quantity (positive, zero, or negative) using integer thousandths.
+ */
+export function formatSignedApiQuantity(value: number | string): string {
+  const raw = String(value).trim();
+  if (!raw) {
+    return '0.000';
+  }
+  const isNegative = raw.startsWith('-');
+  const unsigned = isNegative ? raw.slice(1) : raw.startsWith('+') ? raw.slice(1) : raw;
+  const thousandths = parseQuantityThousandths(unsigned);
+  if (thousandths === null) {
+    return raw;
+  }
+  if (thousandths === 0) {
+    return '0.000';
+  }
+  return `${isNegative ? '-' : '+'}${formatQuantity(thousandths)}`;
+}
