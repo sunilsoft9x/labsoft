@@ -380,6 +380,40 @@ public sealed partial class AuthenticationTests
         Assert.Equal(1, await verify.StockLedger.CountAsync(l => l.ItemId == itemId && l.Action == StockAction.WriteOff));
     }
 
+    [Fact]
+    public async Task Merge_CopiesIsActiveFlagFromZeroStockSourceItem()
+    {
+        var inactiveItemId = Guid.CreateVersion7();
+        await using (var db = NewOwnerContext())
+        {
+            db.Labs.Add(new Lab
+            {
+                Id = transferLabId,
+                DepartmentId = departmentId,
+                Code = "MERGE-TARGET",
+                ShortCode = "MT",
+                Name = "Merge target",
+                Location = "Test"
+            });
+            db.Units.Add(new Unit { Code = "pcs", Label = "Pieces" });
+            await db.Issues.Where(i => i.Id == issueId).ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, IssueStatus.Rejected));
+            var inactive = NewBulkItem(inactiveItemId, labId, "INACTIVE-ZERO", 15);
+            inactive.IsActive = false;
+            db.Items.Add(inactive);
+            await db.SaveChangesAsync();
+        }
+
+        using var admin = CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await Login(admin, IssueToken("admin@chitkara.edu.in", "admin-merge-inactive"))).StatusCode);
+        var response = await Mutate(admin, HttpMethod.Post, $"/api/labs/{labId}/merge-into/{transferLabId}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        await using var verify = NewOwnerContext();
+        var copied = await verify.Items.AsNoTracking().SingleAsync(i => i.LabId == transferLabId && i.Sku == "INACTIVE-ZERO");
+        Assert.False(copied.IsActive);
+        Assert.Equal(0m, copied.TotalQty);
+    }
+
     private static Item NewBulkItem(Guid id, Guid lab, string sku, decimal cost) => new()
     {
         Id = id, LabId = lab, Sku = sku, Name = sku, Category = "Test",

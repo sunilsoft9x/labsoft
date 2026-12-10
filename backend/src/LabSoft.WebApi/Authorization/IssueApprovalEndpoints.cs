@@ -11,6 +11,41 @@ namespace LabSoft.WebApi.Authorization;
 
 /// <summary>An item and quantity requested for a Days loan.</summary>
 public sealed record DaysRequestLine(Guid ItemId, decimal Qty);
+/// <summary>A line in a Days loan request with item metadata.</summary>
+public sealed record DaysIssueRequestLineResponse(
+    Guid Id,
+    Guid ItemId,
+    string ItemSku,
+    string ItemName,
+    string UnitCode,
+    bool AllowsFraction,
+    string Tracking,
+    decimal QuantityRequested,
+    decimal AvailableQty);
+/// <summary>A Days loan request summary for approval queues.</summary>
+public sealed record DaysIssueRequestResponse(
+    Guid Id,
+    long ReferenceNumber,
+    Guid LabId,
+    Guid StudentId,
+    string StudentRollNo,
+    string StudentFullName,
+    string StudentProgram,
+    string StudentBatch,
+    Guid? CourseId,
+    string Status,
+    int DurationDays,
+    string? Purpose,
+    string? ProjectGuideEmail,
+    Guid? RequestedBy,
+    string? RequestedByName,
+    DateTime? RequestedAt,
+    Guid? ApprovedBy,
+    string? ApprovedByName,
+    DateTime? ApprovedAt,
+    bool IsFallback,
+    IReadOnlyList<Guid> RequestEditorIds,
+    IReadOnlyList<DaysIssueRequestLineResponse> Lines);
 /// <summary>A Days loan request.</summary>
 public sealed record CreateDaysRequest(Guid StudentId, Guid? CourseId, string? IdentificationMethod,
     int? DurationDays, string? Purpose, string? ProjectGuideEmail, IReadOnlyList<DaysRequestLine> Lines);
@@ -27,6 +62,7 @@ public static class IssueApprovalEndpoints
 {
     public static void MapIssueApprovalEndpoints(this WebApplication app)
     {
+        app.MapGet("/api/labs/{labId:guid}/issue-requests", ListAsync).RequireAuthorization();
         app.MapPost("/api/labs/{labId:guid}/issue-requests", CreateAsync).RequireAuthorization();
         app.MapPut("/api/issue-requests/{issueId:guid}", EditAsync).RequireAuthorization();
         app.MapPost("/api/issue-requests/{issueId:guid}/approve", ApproveDaysIssueAsync)
@@ -56,6 +92,132 @@ public static class IssueApprovalEndpoints
                            select new { item.Id, unit.AllowsFraction }).ToDictionaryAsync(x => x.Id, ct);
         return items.Count == ids.Length && lines.All(l => l.Qty > 0 && l.Qty < 1_000_000_000m &&
             decimal.Round(l.Qty, 3) == l.Qty && (items[l.ItemId].AllowsFraction || decimal.Truncate(l.Qty) == l.Qty));
+    }
+
+    private static async Task<IResult> ListAsync(
+        Guid labId,
+        string? status,
+        bool? includeArchived,
+        ICurrentUser user,
+        IPermissionService permissions,
+        AppDbContext db,
+        CancellationToken ct)
+    {
+        if (user.IsStudent || !await db.StaffUsers.AsNoTracking()
+                .AnyAsync(staff => staff.Id == user.UserId && staff.IsActive, ct))
+        {
+            return TypedResults.Forbid();
+        }
+
+        var lab = await db.Labs.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == labId, ct);
+        if (lab is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        var accessibleLabs = await permissions.LabsAsync(user.UserId, ct);
+        if (!accessibleLabs.Contains(labId))
+        {
+            return TypedResults.Forbid();
+        }
+
+        var trimmedStatus = string.IsNullOrWhiteSpace(status) ? "Requested" : status.Trim();
+        if (includeArchived != true &&
+            !string.Equals(trimmedStatus, "all", StringComparison.OrdinalIgnoreCase) &&
+            lab.Status == LabStatus.Archived)
+        {
+            return TypedResults.Ok<IReadOnlyList<DaysIssueRequestResponse>>([]);
+        }
+
+        var query =
+            from issue in db.Issues.AsNoTracking()
+            join student in db.Students.AsNoTracking() on issue.StudentId equals student.Id
+            where issue.LabId == labId && issue.IssueType == IssueType.Days
+            select new { Issue = issue, Student = student };
+
+        if (!string.Equals(trimmedStatus, "all", StringComparison.OrdinalIgnoreCase))
+        {
+            if (Enum.TryParse<IssueStatus>(trimmedStatus, ignoreCase: true, out var parsedStatus) &&
+                Enum.GetNames<IssueStatus>().Contains(trimmedStatus, StringComparer.OrdinalIgnoreCase))
+            {
+                query = query.Where(row => row.Issue.Status == parsedStatus);
+            }
+            else
+            {
+                return TypedResults.Problem(statusCode: 400, title: "invalid_status", detail: "Invalid status filter.");
+            }
+        }
+
+        var issueRows = await query
+            .OrderByDescending(row => row.Issue.RequestedAt)
+            .ThenByDescending(row => row.Issue.ReferenceNumber)
+            .Take(200)
+            .ToListAsync(ct);
+
+        var issueIds = issueRows.Select(row => row.Issue.Id).ToArray();
+        var staffIds = issueRows
+            .SelectMany(row => new[] { row.Issue.RequestedBy, row.Issue.ApprovedBy })
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToArray();
+        var staffNames = staffIds.Length == 0
+            ? new Dictionary<Guid, string>()
+            : await db.StaffUsers.AsNoTracking()
+                .Where(staff => staffIds.Contains(staff.Id))
+                .ToDictionaryAsync(staff => staff.Id, staff => staff.FullName, ct);
+
+        var linesByIssue = issueIds.Length == 0
+            ? new Dictionary<Guid, List<DaysIssueRequestLineResponse>>()
+            : (await (
+                from line in db.IssueRequestLines.AsNoTracking()
+                join item in db.Items.AsNoTracking() on line.ItemId equals item.Id
+                join unit in db.Units.AsNoTracking() on item.UnitCode equals unit.Code
+                where issueIds.Contains(line.IssueId)
+                orderby item.Name
+                select new
+                {
+                    line.IssueId,
+                    Dto = new DaysIssueRequestLineResponse(
+                        line.Id,
+                        line.ItemId,
+                        item.Sku,
+                        item.Name,
+                        item.UnitCode,
+                        unit.AllowsFraction,
+                        item.Tracking.ToString(),
+                        line.QuantityRequested,
+                        item.AvailableQty)
+                })
+                .ToListAsync(ct))
+                .GroupBy(row => row.IssueId)
+                .ToDictionary(group => group.Key, group => group.Select(entry => entry.Dto).ToList());
+
+        var result = issueRows.Select(row => new DaysIssueRequestResponse(
+            row.Issue.Id,
+            row.Issue.ReferenceNumber,
+            row.Issue.LabId,
+            row.Issue.StudentId,
+            row.Student.RollNo,
+            row.Student.FullName,
+            row.Student.Program,
+            row.Student.Batch,
+            row.Issue.CourseId,
+            row.Issue.Status.ToString(),
+            row.Issue.DurationDays ?? 1,
+            row.Issue.Purpose,
+            row.Issue.ProjectGuideEmail,
+            row.Issue.RequestedBy,
+            row.Issue.RequestedBy is Guid reqId ? staffNames.GetValueOrDefault(reqId) : null,
+            row.Issue.RequestedAt is DateTime reqAt ? DateTime.SpecifyKind(reqAt, DateTimeKind.Utc) : null,
+            row.Issue.ApprovedBy,
+            row.Issue.ApprovedBy is Guid appId ? staffNames.GetValueOrDefault(appId) : null,
+            row.Issue.ApprovedAt is DateTime appAt ? DateTime.SpecifyKind(appAt, DateTimeKind.Utc) : null,
+            row.Issue.IsFallback,
+            row.Issue.RequestEditorIds,
+            linesByIssue.TryGetValue(row.Issue.Id, out var lines) ? lines : [])).ToList();
+
+        return TypedResults.Ok<IReadOnlyList<DaysIssueRequestResponse>>(result);
     }
 
     private static async Task<IResult> CreateAsync(Guid labId, CreateDaysRequest request, ICurrentUser user,

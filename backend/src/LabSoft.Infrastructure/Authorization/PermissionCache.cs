@@ -31,6 +31,17 @@ public sealed class PermissionCache
         return permissions;
     }
 
+    public void InvalidateUser(Guid userId)
+    {
+        foreach (var key in entries.Keys)
+        {
+            if (key.UserId == userId)
+            {
+                entries.TryRemove(key, out _);
+            }
+        }
+    }
+
     private sealed record CacheEntry(
         IReadOnlyDictionary<Perm, PermissionMode> Permissions,
         DateTimeOffset ExpiresAt);

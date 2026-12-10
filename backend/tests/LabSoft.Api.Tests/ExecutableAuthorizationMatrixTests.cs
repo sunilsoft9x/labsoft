@@ -163,10 +163,14 @@ public sealed partial class AuthenticationTests
             "/api/purchase-orders/{id:guid}/request" => 4,
             "/api/purchase-orders/{id:guid}/approve" => 5,
             "/api/purchase-orders/{id:guid}/receipts" => 6,
-            "/api/auth/google" => 7,
-            "/api/auth/logout" => 8,
-            "/api/auth/mobile/google" => 9,
-            "/api/auth/mobile/refresh" => 10,
+            "/api/labs/{labId:guid}/staff/{userId:guid}" when route.Method == "PUT" => 7,
+            "/api/labs/{labId:guid}/staff/{userId:guid}" when route.Method == "DELETE" => 8,
+            "/api/departments/{id:guid}/heads/{userId:guid}" when route.Method == "PUT" => 9,
+            "/api/departments/{id:guid}/heads/{userId:guid}" when route.Method == "DELETE" => 10,
+            "/api/auth/google" => 11,
+            "/api/auth/logout" => 12,
+            "/api/auth/mobile/google" => 13,
+            "/api/auth/mobile/refresh" => 14,
             _ => 0
         });
         foreach (var route in routes)
@@ -246,7 +250,10 @@ public sealed partial class AuthenticationTests
                 "issueId" => issueId.ToString(),
                 "id" when pattern.StartsWith("/api/issue-lines/", StringComparison.Ordinal) => ids.Line.ToString(),
                 "id" when pattern.StartsWith("/api/incidents/", StringComparison.Ordinal) => ids.Incident.ToString(),
-                "userId" => pattern.Contains("/absence", StringComparison.Ordinal) ? staffId.ToString() : headId.ToString(),
+                "userId" when pattern.StartsWith("/api/staff/", StringComparison.Ordinal) => instructorId.ToString(),
+                "userId" when pattern.Contains("/absence", StringComparison.Ordinal) => staffId.ToString(),
+                "userId" when pattern.StartsWith("/api/labs/", StringComparison.Ordinal) => instructorId.ToString(),
+                "userId" => headId.ToString(),
                 "id" => departmentId.ToString(),
                 "code" => "LS1:I:MATRIX-ITEM",
                 _ => throw new InvalidOperationException($"Unknown route parameter: {match.Value}")
@@ -262,6 +269,10 @@ public sealed partial class AuthenticationTests
     private object? MatrixBody(RouteCase route, MatrixIds ids, string email, string subject) => route.Pattern switch
     {
         "/api/auth/google" => new { idToken = IssueToken(email, subject) },
+        "/api/staff" when route.Method == "POST" => new { email = "matrix-new-staff@chitkara.edu.in", fullName = "Matrix New Staff", isSuperAdmin = false },
+        "/api/staff/{userId:guid}" when route.Method == "PUT" => new { fullName = "Matrix Instructor", isSuperAdmin = false, isActive = true },
+        "/api/labs/{labId:guid}/staff/{userId:guid}" when route.Method == "PUT" =>
+            new { role = "LabInstructor", overrides = new[] { new { permission = "cost.view", effect = "grant" } } },
         "/api/auth/mobile/google" => new
         {
             idToken = IssueToken(
@@ -320,6 +331,10 @@ public sealed partial class AuthenticationTests
             MatrixPrincipal.Attendant, MatrixPrincipal.ForeignLabStaff],
         Access.Student => [MatrixPrincipal.Student],
         Access.SuperAdmin => [MatrixPrincipal.SuperAdmin],
+        Access.AdminOrDepartmentHead => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.DepartmentHeadOther],
+        Access.StaffManagerAny => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.DepartmentHeadOther,
+            MatrixPrincipal.Incharge, MatrixPrincipal.ForeignLabStaff],
+        Access.StaffManager => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.Incharge],
         Access.ReportsExporter => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.Incharge],
         Access.ExportOwner => [MatrixPrincipal.Incharge],
         Access.DepartmentManager or Access.DepartmentLabManager or Access.LabsManager =>

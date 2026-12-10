@@ -335,3 +335,269 @@ export interface LineResult {
   totalQty: number | string;
   availableQty: number | string;
 }
+
+export interface DaysIssueRequestLine {
+  id: string;
+  itemId: string;
+  itemSku: string;
+  itemName: string;
+  unitCode: string;
+  allowsFraction: boolean;
+  tracking: ItemTracking;
+  quantityRequested: number | string;
+  availableQty: number | string;
+}
+
+export interface DaysIssueRequest {
+  id: string;
+  referenceNumber: number;
+  labId: string;
+  studentId: string;
+  studentRollNo: string;
+  studentFullName: string;
+  studentProgram: string;
+  studentBatch: string;
+  courseId: string | null;
+  status: string;
+  durationDays: number;
+  purpose: string | null;
+  projectGuideEmail: string | null;
+  requestedBy: string | null;
+  requestedByName: string | null;
+  requestedAt: string | null;
+  approvedBy: string | null;
+  approvedByName: string | null;
+  approvedAt: string | null;
+  isFallback: boolean;
+  requestEditorIds: string[];
+  lines: DaysIssueRequestLine[];
+}
+
+export interface LabIncident {
+  id: string;
+  labId: string;
+  issueLineId: string;
+  issueId: string;
+  issueReferenceNumber: number;
+  itemId: string;
+  itemSku: string;
+  itemName: string;
+  unitCode: string;
+  assetUnitId: string | null;
+  assetTag: string | null;
+  studentRollNo: string;
+  studentFullName: string;
+  type: string;
+  quantity: number | string;
+  notes: string;
+  status: string;
+  reportedBy: string;
+  reportedByName: string | null;
+  reportedAt: string;
+  decidedBy: string | null;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  decisionNotes: string | null;
+  estimatedValue?: number | string | null;
+}
+
+export interface PurchaseOrderLine {
+  id: string;
+  itemId: string;
+  itemSku: string;
+  itemName: string;
+  unitCode: string;
+  tracking: ItemTracking;
+  allowsFraction: boolean;
+  quantityOrdered: number | string;
+  quantityReceived: number | string;
+  unitCost?: number | string | null;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  labId: string;
+  poNumber: string;
+  vendorName: string;
+  status: 'Draft' | 'Requested' | 'Approved' | 'PartiallyReceived' | 'Received' | 'Cancelled' | string;
+  requestedBy: string;
+  requestedByName: string | null;
+  approvedBy: string | null;
+  approvedByName: string | null;
+  approvedAt: string | null;
+  notes: string | null;
+  createdAt: string;
+  lines: PurchaseOrderLine[];
+}
+
+export interface PurchaseOrderLineInput {
+  itemId: string;
+  quantityOrdered: number;
+  unitCost: number;
+}
+
+export interface GoodsReceiptLineInput {
+  lineId: string;
+  quantityReceived: number;
+  unitCost: number;
+  assetTags?: string[];
+}
+
+export interface StocktakeSummary {
+  id: string;
+  labId: string;
+  locationId: string | null;
+  status: 'Draft' | 'Applied' | 'Cancelled' | string;
+  countedBy: string;
+  countedAt: string;
+  appliedBy: string | null;
+  appliedAt: string | null;
+  reason: string | null;
+  notes: string | null;
+}
+
+export interface StocktakeLine {
+  itemId: string;
+  sku: string;
+  name: string;
+  countedQty: number | string;
+  expectedAvailable: number | string;
+  delta: number | string;
+  currentAvailable: number | string;
+  movedSinceCount: boolean;
+  assetUnitIds: string[];
+}
+
+export interface StocktakeDetail {
+  stocktake: StocktakeSummary;
+  lines: StocktakeLine[];
+}
+
+export interface StocktakeApplyResult {
+  stocktake: StocktakeSummary;
+  adjustments: Array<{
+    itemId: string;
+    sku: string;
+    expected: number | string;
+    counted: number | string;
+    applied: number | string;
+    assetUnitIds: string[];
+  }>;
+  warnings: Array<{
+    itemId: string;
+    sku: string;
+    assetUnitId: string;
+    assetTag: string;
+    status: string;
+  }>;
+}
+
+export type ReportType =
+  | 'stock-register'
+  | 'item-ledger'
+  | 'defaulters'
+  | 'consumption'
+  | 'incidents'
+  | 'procurement';
+
+export interface ReportFilters {
+  departmentId?: string;
+  labId?: string;
+  courseId?: string;
+  itemId?: string;
+  category?: string;
+  from?: string;
+  to?: string;
+  session?: 'Odd' | 'Even';
+  academicYear?: string;
+}
+
+export interface ReportResponse {
+  type: ReportType | string;
+  columns: string[];
+  rows: Array<Record<string, unknown>>;
+}
+
+export interface ReportExportSummary {
+  id: string;
+  reportType: string;
+  format: 'xlsx' | 'pdf' | string;
+  status: 'Pending' | 'Running' | 'Completed' | 'Failed' | string;
+  createdAt?: string;
+  completedAt?: string | null;
+}
+
+export interface Department {
+  id: string;
+  code: string;
+  name: string;
+  hodEmail: string | null;
+  writeoffEscalationValue: number | string | null;
+  status: 'Active' | 'Archived' | string;
+}
+
+export interface Lab {
+  id: string;
+  departmentId: string;
+  code: string;
+  shortCode: string;
+  name: string;
+  description: string | null;
+  location: string;
+  status: 'Active' | 'Archived' | string;
+}
+
+export interface Course {
+  id: string;
+  departmentId: string;
+  courseCode: string;
+  courseName: string;
+  vertical: string;
+  isActive: boolean;
+}
+
+export type LabRole = 'LabIncharge' | 'LabInstructor' | 'LabAttendant';
+export type OverrideEffect = 'grant' | 'deny';
+
+export interface PermissionOverride {
+  permission: string;
+  effect: OverrideEffect;
+}
+
+export interface LabStaffMember {
+  userId: string;
+  email: string;
+  fullName: string;
+  isActive: boolean;
+  role: LabRole | string;
+  absentUntil: string | null;
+  overrides: PermissionOverride[];
+}
+
+export interface StaffUser {
+  id: string;
+  email: string;
+  fullName: string;
+  isSuperAdmin: boolean;
+  isActive: boolean;
+  departmentRoles: Array<{ departmentId: string; departmentName: string; role: string }>;
+  labRoles: Array<{ labId: string; labName: string; role: string }>;
+}
+
+export interface StudentRegistryStatus {
+  totalStudents: number;
+  activeStudents: number;
+  inactiveStudents: number;
+  lastSyncedAt: string | null;
+}
+
+export interface LabMergeResult {
+  sourceLabId: string;
+  targetLabId: string;
+  relocations: Array<{
+    sku: string;
+    fromLocationId: string | null;
+    toLocationId: string | null;
+    qty: number | string;
+  }>;
+}
