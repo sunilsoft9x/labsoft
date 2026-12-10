@@ -128,7 +128,8 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
 
 - [ ] **T-28 Stocktake (shelf audit)** · Tool: Copilot · Depends: T-13, T-07
   Draft counts by location, Incharge review, apply as `StocktakeAdjustment` ledger rows with reason.
-  Done when: applying a stocktake reconciles counts and writes one ledger row per changed item.
+  Guide 4.7 "Stocktake (shelf audit)" and the stocktake routes in Guide 4.10.
+  Done when: applying a stocktake reconciles counts and writes one ledger row per changed bulk item (one per changed asset unit for serialised items); a sale made between count and apply is kept; a second stocktake on the same item after the count is refused with 409 `stocktake_superseded`.
 
 - [x] **T-29 Labels PDF** · Tool: Copilot · Depends: T-13
   Guide 4.8: PDFsharp/MigraDoc + ZXing.Net, vector QR and Code-128, 50x25 mm and A4 multi-up, embedded open font.
