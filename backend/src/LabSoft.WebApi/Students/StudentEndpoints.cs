@@ -39,6 +39,37 @@ public sealed record StudentLookupResponse(
     IReadOnlyList<StudentIssueResponse> OpenIssues);
 public sealed record StudentProfilePatch(JsonElement Phone, JsonElement NotifyPrefs);
 
+public sealed record StudentPortalIssueLineResponse(
+    Guid Id,
+    Guid ItemId,
+    string ItemSku,
+    string ItemName,
+    string UnitCode,
+    string Kind,
+    string Tracking,
+    Guid? AssetUnitId,
+    string? AssetTag,
+    decimal QuantityIssued,
+    decimal QuantityReturned,
+    decimal QuantityConsumed,
+    decimal QuantityIncident,
+    string LineStatus);
+
+public sealed record StudentPortalIssueResponse(
+    Guid Id,
+    long ReferenceNumber,
+    Guid LabId,
+    string LabName,
+    string IssueType,
+    string Status,
+    string? Purpose,
+    DateTime? RequestedAt,
+    DateTime? ApprovedAt,
+    DateTime? IssuedAt,
+    DateTime? DueAt,
+    DateTime? ClosedAt,
+    IReadOnlyList<StudentPortalIssueLineResponse> Lines);
+
 public static class StudentEndpoints
 {
     public static void MapStudentEndpoints(this WebApplication app)
@@ -49,6 +80,7 @@ public static class StudentEndpoints
             .WithName("LookupStudent");
         routes.MapGet("/me", GetProfileAsync).WithName("GetStudentProfile");
         routes.MapPatch("/me", UpdateProfileAsync).WithName("UpdateStudentProfile");
+        routes.MapGet("/me/issues", GetMyIssuesAsync).WithName("GetStudentIssues");
     }
 
     private static async Task<IResult> LookupAsync(
@@ -196,6 +228,116 @@ public static class StudentEndpoints
 
         var holds = await ActiveHolds(db, studentId, cancellationToken);
         return TypedResults.Ok(Profile(student, holds));
+    }
+
+    private static async Task<IResult> GetMyIssuesAsync(
+        string? status,
+        ClaimsPrincipal principal,
+        AppDbContext db,
+        CancellationToken cancellationToken)
+    {
+        if (!IsStudent(principal, out var studentId))
+        {
+            return TypedResults.Forbid();
+        }
+
+        var activeStudent = await db.Students.AsNoTracking()
+            .AnyAsync(record => record.Id == studentId && record.IsActive, cancellationToken);
+        if (!activeStudent)
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var issuesQuery =
+            from issue in db.Issues.AsNoTracking()
+            join lab in db.Labs.AsNoTracking() on issue.LabId equals lab.Id
+            where issue.StudentId == studentId
+            select new { Issue = issue, LabName = lab.Name };
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            var trimmed = status.Trim();
+            if (string.Equals(trimmed, "open", StringComparison.OrdinalIgnoreCase))
+            {
+                issuesQuery = issuesQuery.Where(row =>
+                    row.Issue.Status == IssueStatus.Requested ||
+                    row.Issue.Status == IssueStatus.Approved ||
+                    row.Issue.Status == IssueStatus.Issued ||
+                    row.Issue.Status == IssueStatus.PartiallyReturned);
+            }
+            else if (string.Equals(trimmed, "history", StringComparison.OrdinalIgnoreCase))
+            {
+                issuesQuery = issuesQuery.Where(row =>
+                    row.Issue.Status == IssueStatus.Closed ||
+                    row.Issue.Status == IssueStatus.Rejected ||
+                    row.Issue.Status == IssueStatus.Cancelled);
+            }
+            else if (Enum.TryParse<IssueStatus>(trimmed, ignoreCase: true, out var parsedStatus) &&
+                     Enum.GetNames<IssueStatus>().Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+            {
+                issuesQuery = issuesQuery.Where(row => row.Issue.Status == parsedStatus);
+            }
+            else
+            {
+                return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Invalid status filter.");
+            }
+        }
+
+        var issueRows = await issuesQuery
+            .OrderByDescending(row => row.Issue.IssuedAt ?? row.Issue.RequestedAt ?? row.Issue.CreatedAt)
+            .ToListAsync(cancellationToken);
+
+        var issueIds = issueRows.Select(row => row.Issue.Id).ToArray();
+        var linesByIssue = issueIds.Length == 0
+            ? new Dictionary<Guid, List<StudentPortalIssueLineResponse>>()
+            : (await (
+                from line in db.IssueLines.AsNoTracking()
+                join item in db.Items.AsNoTracking() on line.ItemId equals item.Id
+                join asset in db.AssetUnits.AsNoTracking() on line.AssetUnitId equals asset.Id into assetGroup
+                from asset in assetGroup.DefaultIfEmpty()
+                where issueIds.Contains(line.IssueId)
+                orderby item.Name
+                select new
+                {
+                    line.IssueId,
+                    Dto = new StudentPortalIssueLineResponse(
+                        line.Id,
+                        line.ItemId,
+                        item.Sku,
+                        item.Name,
+                        item.UnitCode,
+                        item.Kind.ToString(),
+                        item.Tracking.ToString(),
+                        line.AssetUnitId,
+                        asset != null ? asset.AssetTag : null,
+                        line.QuantityIssued,
+                        line.QuantityReturned,
+                        line.QuantityConsumed,
+                        line.QuantityIncident,
+                        line.LineStatus.ToString())
+                })
+                .ToListAsync(cancellationToken))
+                .GroupBy(row => row.IssueId)
+                .ToDictionary(group => group.Key, group => group.Select(entry => entry.Dto).ToList());
+
+        var result = issueRows.Select(row => new StudentPortalIssueResponse(
+            row.Issue.Id,
+            row.Issue.ReferenceNumber,
+            row.Issue.LabId,
+            row.LabName,
+            row.Issue.IssueType.ToString(),
+            row.Issue.Status.ToString(),
+            row.Issue.Purpose,
+            row.Issue.RequestedAt,
+            row.Issue.ApprovedAt,
+            row.Issue.IssuedAt,
+            row.Issue.DueAt,
+            row.Issue.ClosedAt,
+            linesByIssue.TryGetValue(row.Issue.Id, out var lines)
+                ? lines
+                : [])).ToList();
+
+        return TypedResults.Ok<IReadOnlyList<StudentPortalIssueResponse>>(result);
     }
 
     private static bool IsStudent(ClaimsPrincipal principal, out Guid studentId)
