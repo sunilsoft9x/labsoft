@@ -110,7 +110,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Report and decide (write-off, recovered, reject) per Guide 4.4; Department Head CC above the department's value threshold.
   Done when: tests for all three decisions keep the conservation invariant; reporter cannot decide own incident.
 
-- [ ] **T-24 Purchase orders and goods receipt** · Tool: Copilot · Depends: T-07 · Risk: High
+- [x] **T-24 Purchase orders and goods receipt** · Tool: Copilot · Depends: T-07 · Risk: High
   Guide 4.6: Draft, Requested, Approved, receipts with moving average cost, asset units for serialised items.
   Done when: unapproved PO cannot be received; partial receipts work; average cost matches a hand-computed example.
 
