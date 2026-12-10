@@ -4,6 +4,7 @@ using LabSoft.Application.Authorization;
 using LabSoft.Domain;
 using LabSoft.Domain.Entities;
 using LabSoft.Infrastructure.Persistence;
+using LabSoft.WebApi;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -383,7 +384,10 @@ public static class InventoryEndpoints
         var items = db.Items.AsNoTracking().Where(item => item.LabId == labId && item.IsActive);
         if (!string.IsNullOrWhiteSpace(search))
         {
-            items = items.Where(item => item.Sku.Contains(search) || item.Name.Contains(search));
+            var pattern = TextSearchPattern.Contains(search.Trim());
+            items = items.Where(item =>
+                EF.Functions.ILike(item.Sku, pattern, TextSearchPattern.EscapeCharacter) ||
+                EF.Functions.ILike(item.Name, pattern, TextSearchPattern.EscapeCharacter));
         }
 
         if (locationId is not null)

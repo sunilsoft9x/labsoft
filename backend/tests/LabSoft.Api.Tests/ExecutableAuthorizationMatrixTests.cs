@@ -241,7 +241,12 @@ public sealed partial class AuthenticationTests
                 "code" => "LS1:I:MATRIX-ITEM",
                 _ => throw new InvalidOperationException($"Unknown route parameter: {match.Value}")
             });
-        return path == "/api/students/lookup" ? $"{path}?roll=2110999999" : path;
+        return path switch
+        {
+            "/api/students/lookup" => $"{path}?roll=2110999999",
+            "/api/students/search" => $"{path}?q=matrix",
+            _ => path
+        };
     }
 
     private object? MatrixBody(RouteCase route, MatrixIds ids, string email, string subject) => route.Pattern switch
@@ -294,6 +299,8 @@ public sealed partial class AuthenticationTests
         Access.AnyIdentity => [.. Enum.GetValues<MatrixPrincipal>().Where(p => p != MatrixPrincipal.Anonymous)],
         Access.Staff => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.DepartmentHeadOther,
             MatrixPrincipal.Incharge, MatrixPrincipal.Instructor, MatrixPrincipal.Attendant, MatrixPrincipal.ForeignLabStaff],
+        Access.StaffWithLabRole => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge, MatrixPrincipal.Instructor,
+            MatrixPrincipal.Attendant, MatrixPrincipal.ForeignLabStaff],
         Access.Student => [MatrixPrincipal.Student],
         Access.SuperAdmin => [MatrixPrincipal.SuperAdmin],
         Access.ReportsExporter => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.Incharge],
