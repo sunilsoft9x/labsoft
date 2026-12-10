@@ -84,6 +84,7 @@ public sealed class StocktakeService(
             .Where(unit => unitCodes.Contains(unit.Code))
             .ToDictionaryAsync(unit => unit.Code, cancellationToken);
         var countedAssetIds = new HashSet<Guid>();
+        var scannedUnder = new Dictionary<Guid, Guid>();
         foreach (var input in command.Lines)
         {
             var item = items[input.ItemId];
@@ -94,6 +95,7 @@ public sealed class StocktakeService(
                 if (input.AssetUnitIds.Distinct().Count() != input.AssetUnitIds.Count ||
                     input.AssetUnitIds.Any(id => !countedAssetIds.Add(id)))
                     throw Error("invalid_asset_units", "Asset unit IDs must be distinct across the stocktake.");
+                foreach (var assetId in input.AssetUnitIds) scannedUnder[assetId] = input.ItemId;
             }
             else
             {
@@ -109,9 +111,8 @@ public sealed class StocktakeService(
                 .Where(asset => countedAssetIds.Contains(asset.Id))
                 .ToDictionaryAsync(asset => asset.Id, cancellationToken);
         if (assetItems.Count != countedAssetIds.Count ||
-            assetItems.Values.Any(asset => asset.LabId != labId ||
-                !items.TryGetValue(asset.ItemId, out var item) || item.Tracking != ItemTracking.Serialised))
-            throw Error("invalid_asset_units", "Every scanned asset must belong to a counted item in this laboratory.");
+            assetItems.Values.Any(asset => asset.LabId != labId || scannedUnder[asset.Id] != asset.ItemId))
+            throw Error("invalid_asset_units", "Every scanned asset must belong to the item it was counted under, in this laboratory.");
 
         var sequences = await db.StockLedger.AsNoTracking()
             .Where(entry => itemIds.Contains(entry.ItemId))

@@ -125,6 +125,20 @@ public sealed class StocktakeTests(StocktakeFixture fixture) : IClassFixture<Sto
         Assert.Equal(StocktakeStatus.Draft, (await db.Stocktakes.AsNoTracking()
             .SingleAsync(record => record.Id == later)).Status);
     }
+
+    [Fact]
+    public async Task CreateStocktake_WithAssetScannedUnderAnotherItem_IsRefused()
+    {
+        var first = await fixture.CreateSerialisedItemAsync();
+        var second = await fixture.CreateSerialisedItemAsync();
+
+        var exception = await Assert.ThrowsAsync<StocktakeException>(() => fixture.CreateStocktakeAsync([
+            new(first.ItemId, null, [first.Available[0], second.Available[0]]),
+            new(second.ItemId, null, [second.Available[1], second.Available[2]])
+        ]));
+
+        Assert.Equal("invalid_asset_units", exception.Code);
+    }
 }
 
 public sealed class StocktakeFixture : IAsyncLifetime
