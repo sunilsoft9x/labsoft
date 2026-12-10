@@ -14,7 +14,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace LabSoft.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261209192853_T21StudentIssueReadScope")]
+    [Migration("20261210010000_T21StudentIssueReadScope")]
     partial class T21StudentIssueReadScope
     {
         /// <inheritdoc />

@@ -168,6 +168,7 @@ public sealed class Item
     public decimal TotalQty { get; set; }
     public decimal AvailableQty { get; set; }
     public decimal MinThreshold { get; set; }
+    public decimal? MaxQtyPerStudent { get; set; }
     public decimal AverageUnitCost { get; set; }
     public string? BatchNo { get; set; }
     public DateOnly? ExpiryDate { get; set; }
