@@ -13,6 +13,7 @@ jobs:
   build-and-test:
     name: Build & Test
     runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -45,7 +46,7 @@ jobs:
         run: dotnet build backend/LabSoft.sln --no-restore -warnaserror
 
       - name: Run all .NET tests
-        run: dotnet test backend/LabSoft.sln --no-build --verbosity normal
+        run: dotnet test backend/LabSoft.sln --no-build --verbosity normal --blame-hang-timeout 5m --blame-hang-dump-type none
 
       - name: Install frontend dependencies (lockfile enforced)
         run: npm --prefix frontend ci

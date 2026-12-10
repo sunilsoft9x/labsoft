@@ -282,3 +282,56 @@ export interface IssueResult {
   referenceNumber: number;
   dueAt: string;
 }
+
+export interface LabIssueLine {
+  id: string;
+  itemId: string;
+  itemSku: string;
+  itemName: string;
+  unitCode: string;
+  allowsFraction: boolean;
+  kind: ItemKind;
+  tracking: ItemTracking;
+  assetUnitId: string | null;
+  assetTag: string | null;
+  quantityIssued: number | string;
+  quantityReturned: number | string;
+  quantityConsumed: number | string;
+  quantityIncident: number | string;
+  lineStatus: string;
+}
+
+export interface LabIssue {
+  id: string;
+  referenceNumber: number;
+  labId: string;
+  studentId: string;
+  studentRollNo: string;
+  studentFullName: string;
+  studentProgram: string;
+  studentBatch: string;
+  issueType: 'Hourly' | 'Days';
+  status: string;
+  purpose: string | null;
+  issuedAt: string | null;
+  dueAt: string | null;
+  closedAt: string | null;
+  lines: LabIssueLine[];
+}
+
+export interface ReturnIssueLineRequest {
+  qtyReturned: number;
+}
+
+export interface LineResult {
+  id: string;
+  issueId: string;
+  quantityIssued: number | string;
+  quantityReturned: number | string;
+  quantityConsumed: number | string;
+  quantityIncident: number | string;
+  lineStatus: number | string;
+  issueStatus: number | string;
+  totalQty: number | string;
+  availableQty: number | string;
+}
