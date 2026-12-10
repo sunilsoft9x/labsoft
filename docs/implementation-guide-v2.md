@@ -297,6 +297,14 @@ CREATE TABLE issues (
 );
 CREATE INDEX ix_issues_open ON issues(lab_id, due_at) WHERE status IN ('Issued','PartiallyReturned');
 CREATE INDEX ix_issues_student ON issues(student_id, status);
+CREATE TABLE issue_request_lines (           -- Days requests before hand-over (Guide 4.5); never stock
+  id uuid PRIMARY KEY DEFAULT uuidv7(),
+  issue_id uuid NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+  lab_id uuid NOT NULL REFERENCES labs(id),
+  item_id uuid NOT NULL REFERENCES items(id),
+  qty_requested numeric(12,3) NOT NULL CHECK (qty_requested > 0),
+  CONSTRAINT uq_request_item UNIQUE (issue_id, item_id)
+);
 CREATE TABLE issue_lines (
   id uuid PRIMARY KEY DEFAULT uuidv7(),
   issue_id uuid NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
@@ -787,6 +795,14 @@ public static class StockMath
 - `POST /api/labs/{labId}/issue-requests` (perm `IssueDaysRequest`): creates an issue with status Requested and lines, no stock movement, no ledger rows. Validates duration against `days_max`.
 - `POST /api/issue-requests/{id}/approve` or `/reject` (perm `IssueDaysApprove`, approver must differ from requester): sets Approved or Rejected; outbox notifies requester and student.
 - `POST /api/issue-requests/{id}/handover` (perm `IssueHourly`): runs the same locking and ledger path as `IssueAsync` for the approved lines; status becomes Issued and `due_at` starts at hand-over time. If stock is short at hand-over, the call fails and staff can edit the lines.
+
+**Request lines and edits (decided 2026-12-10).**
+
+- A request stores what is wanted in `issue_request_lines` (item and quantity), **not** in `issue_lines`. `issue_lines` exist only once stock has moved, so the conservation invariant (Spec 5.4), the per-student limit (Spec 3.3, which counts non-Closed `issue_lines`) and the open-asset unique index are untouched by requests. Requests reserve nothing, as Spec 5.2 says.
+- Serialised items are requested by item and quantity only. The specific asset units are scanned at hand-over: the hand-over body is `{ lines: [{ itemId, qty, assetUnitId? }] }`, exactly as `IssueAsync` takes for an Hourly basket, and its total per item must not exceed the approved `qty_requested` (it may be less).
+- Hand-over reuses `IssueAsync`'s code path (ordered item locks, limit check, asset locks, ledger, receipt) and creates the `issue_lines` then. `due_at` is computed from the hand-over time with the request's `duration_days` (Spec 6.1).
+- Edits after approval, before hand-over, by anyone with `issue.days.request` in the lab: **reducing** a quantity or removing a line keeps the approval (it only asks for less). **Increasing** a quantity, adding an item or changing `duration_days` puts the request back to `Requested`, clears the approver, and it must be approved again by someone other than the requester and the editor. Every edit is written to `admin_audit_log` (`issue_request.edit`, before/after lines). Handing over less than approved needs no edit.
+- Cancelling: requester, the Incharge or SuperAdmin may cancel a Requested or Approved request (`Cancelled`, no stock movement).
 
 ## 4.6 Purchase orders
 
