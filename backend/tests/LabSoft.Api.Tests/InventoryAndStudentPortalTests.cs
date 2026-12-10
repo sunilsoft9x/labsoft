@@ -422,6 +422,12 @@ public sealed class InventoryAndStudentPortalTests : IAsyncLifetime
             EXPLAIN SELECT id FROM students WHERE full_name ILIKE '%search target%' ESCAPE '\'
             """);
         Assert.Contains("ix_students_full_name_trgm", studentPlan, StringComparison.Ordinal);
+
+        var rollPlan = await ExplainAsync(connection, """
+            EXPLAIN SELECT id FROM students WHERE roll_no LIKE '30000000%'
+            """);
+        Assert.Contains("Index Cond", rollPlan, StringComparison.Ordinal);
+        Assert.Contains("roll_no", rollPlan, StringComparison.Ordinal);
     }
 
     [Fact]

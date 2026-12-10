@@ -116,12 +116,22 @@ public static class StudentEndpoints
             return TypedResults.BadRequest(new { title = "Search query must contain 3 to 100 characters." });
         }
 
-        var containsPattern = TextSearchPattern.Contains(query);
-        var rollPrefix = $"{TextSearchPattern.Escape(query)}%";
-        var students = await db.Students.AsNoTracking()
-            .Where(student => student.IsActive &&
-                (EF.Functions.ILike(student.FullName, containsPattern, TextSearchPattern.EscapeCharacter) ||
-                 EF.Functions.Like(student.RollNo, rollPrefix, TextSearchPattern.EscapeCharacter)))
+        // Digits search roll-number prefixes, anything else searches names. Keeping the two apart
+        // lets each use its own index; an OR across both columns would fall back to a full scan.
+        var students = db.Students.AsNoTracking().Where(student => student.IsActive);
+        if (query.All(char.IsAsciiDigit))
+        {
+            var rollPrefix = $"{query}%";
+            students = students.Where(student => EF.Functions.Like(student.RollNo, rollPrefix));
+        }
+        else
+        {
+            var containsPattern = TextSearchPattern.Contains(query);
+            students = students.Where(student =>
+                EF.Functions.ILike(student.FullName, containsPattern, TextSearchPattern.EscapeCharacter));
+        }
+
+        var results = await students
             .OrderBy(student => student.FullName)
             .ThenBy(student => student.RollNo)
             .Take(20)
@@ -134,7 +144,7 @@ public static class StudentEndpoints
                 student.Semester))
             .ToListAsync(cancellationToken);
 
-        return TypedResults.Ok<IReadOnlyList<StudentSearchResponse>>(students);
+        return TypedResults.Ok<IReadOnlyList<StudentSearchResponse>>(results);
     }
 
     private static async Task<IResult> LookupAsync(

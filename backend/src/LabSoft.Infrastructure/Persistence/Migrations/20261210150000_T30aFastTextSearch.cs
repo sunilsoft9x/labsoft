@@ -20,6 +20,8 @@ public partial class T30aFastTextSearch : Migration
                 ON items USING gin (name gin_trgm_ops);
             CREATE INDEX ix_items_sku_trgm
                 ON items USING gin (sku gin_trgm_ops);
+            CREATE INDEX ix_students_roll_no_pattern
+                ON students (roll_no text_pattern_ops);
             """);
     }
 
@@ -29,6 +31,7 @@ public partial class T30aFastTextSearch : Migration
             DROP INDEX IF EXISTS ix_students_full_name_trgm;
             DROP INDEX IF EXISTS ix_items_name_trgm;
             DROP INDEX IF EXISTS ix_items_sku_trgm;
+            DROP INDEX IF EXISTS ix_students_roll_no_pattern;
             """);
     }
 }
