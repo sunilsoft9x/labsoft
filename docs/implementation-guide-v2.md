@@ -892,6 +892,7 @@ Routes addressed only by a resource id (for example `/api/issue-lines/{id}`, `/a
 | GET | /api/units | Staff (403 for students) |  | Configured units of measurement |
 | GET / POST | /api/labs/{labId}/locations | read: staff; write: ItemsEdit | Location | Tree |
 | GET | /api/locations/{code}/manifest | Staff |  | Children + items + expected qty |
+| GET | /api/labs/{labId}/issues | Any staff in lab | ?status=&studentId=&itemId=&assetUnitId=&limit= | Lab issues ordered by due time (overdue first, default limit 100, max 500) |
 | POST | /api/labs/{labId}/issues | IssueHourly | CreateIssueCommand + Idempotency-Key | 201 Issue |
 | POST | /api/labs/{labId}/issue-requests | IssueDaysRequest | Lines, days, guide email | 201 |
 | POST | /api/issue-requests/{id}/approve \| reject | IssueDaysApprove |  | 204 |

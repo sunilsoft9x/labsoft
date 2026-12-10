@@ -5,6 +5,7 @@ import { ROUTE_DEFINITIONS } from './auth/permissions';
 import { AppShell } from './components/AppShell';
 import { DeskPage } from './features/desk/DeskPage';
 import { ItemsPage } from './features/items/ItemsPage';
+import { ReturnsPage } from './features/returns/ReturnsPage';
 import { StoragePage } from './features/storage/StoragePage';
 import { StudentPortalPage } from './features/student/StudentPortalPage';
 import { ForbiddenPage } from './pages/ForbiddenPage';
@@ -12,7 +13,6 @@ import { LoginPage } from './pages/LoginPage';
 import { ShellPlaceholderPage } from './pages/PlaceholderPages';
 
 const PAGE_DESCRIPTIONS: Record<string, string> = {
-  '/desk/returns': 'Process item returns, settle consumable quantities, and report incidents.',
   '/approvals': 'Review Days loan requests, incident write-offs, and purchase order approvals.',
   '/purchase-orders': 'Create purchase requests, track approvals, and record goods receipts.',
   '/stocktake': 'Record shelf audit counts and apply reconciled stocktake adjustments.',
@@ -26,6 +26,8 @@ function renderRoutePage(path: string, label: string) {
   switch (path) {
     case '/desk':
       return <DeskPage />;
+    case '/desk/returns':
+      return <ReturnsPage />;
     case '/items':
       return <ItemsPage />;
     case '/storage':

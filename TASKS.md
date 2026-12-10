@@ -92,7 +92,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Behaviour in Guide 5.2: single scan field, student panel with holds, basket, Hourly issue, keyboard shortcuts.
   Done when: Playwright test completes a two-item checkout with keyboard only; a student with a hold cannot be issued to.
 
-- [ ] **T-20 Returns screen and settle dialog (/desk/returns)** · Tool: Antigravity · Depends: T-15, T-18
+- [x] **T-20 Returns screen and settle dialog (/desk/returns)** · Tool: Antigravity · Depends: T-15, T-18
   Guide 5.4.
   Done when: Playwright test settles a consumable and returns a serialised asset; preview text matches the server result.
 

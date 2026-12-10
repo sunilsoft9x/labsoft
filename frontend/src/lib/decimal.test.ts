@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   addQuantities,
+  computeLineOutstanding,
   formatDisplayQuantity,
   formatQuantity,
+  isValidNonNegativeQuantity,
   isValidQuantity,
   parseQuantityThousandths,
   subtractQuantities,
@@ -34,5 +36,9 @@ describe('decimal thousandths helpers', () => {
     expect(isValidQuantity('2.5', false)).toBe(false);
     expect(isValidQuantity('2.5', true)).toBe(true);
     expect(isValidQuantity('0', true)).toBe(false);
+    expect(isValidNonNegativeQuantity('0', true)).toBe(true);
+    expect(isValidNonNegativeQuantity('0', false)).toBe(true);
+    expect(isValidNonNegativeQuantity('0.5', false)).toBe(false);
+    expect(computeLineOutstanding('10.000', '2.500', '0.000', '1.250')).toBe('6.250');
   });
 });
