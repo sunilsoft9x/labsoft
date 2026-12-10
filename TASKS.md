@@ -150,7 +150,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
 
 ## Phase 3: Deployment and mobile
 
-- [ ] **T-32 Production containers and compose** · Tool: Antigravity · Depends: Phase 2
+- [x] **T-32 Production containers and compose** · Tool: Antigravity · Depends: Phase 2
   Dockerfiles (non-root, read-only API), `compose.yaml` per Guide 6.1 with pinned versions, secrets files, health checks, `ops/make-secrets.sh`.
   Done when: `docker compose up` on a clean VM reaches healthy state; `/health/ready` is 200.
 

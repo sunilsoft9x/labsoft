@@ -81,3 +81,15 @@ Every external package and tool used by LabSoft must use an approved open-source
 | --- | --- | --- | --- |
 | `postgres` | `18.7-bookworm` | PostgreSQL | Local development PostgreSQL 18 database |
 | `axllent/mailpit` | `v1.34.1` | MIT | Local development SMTP capture server and web UI |
+
+## Production Container Images (pinned in `compose.yaml`, `backend/Dockerfile`, `nginx/Dockerfile`)
+
+| Image | Tag | Licence | Purpose |
+| --- | --- | --- | --- |
+| `postgres` | `18.7-bookworm` | PostgreSQL | Production database |
+| `mcr.microsoft.com/dotnet/sdk` | `10.0.405-noble` | MIT | Build stage for the API image (not shipped) |
+| `mcr.microsoft.com/dotnet/aspnet` | `10.0.16-noble` | MIT | API runtime base image |
+| `node` | `22.24.0-bookworm-slim` | MIT | Build stage for the SPA (not shipped) |
+| `nginx` | `1.30.9-alpine` | BSD-2-Clause | Web image: static SPA and reverse proxy |
+| `cloudflare/cloudflared` | `2026.12.0` | Apache-2.0 | Cloudflare Tunnel connector (free plan, `edge` profile) |
+| `certbot/dns-cloudflare` | `v5.11.0` | Apache-2.0 | Let's Encrypt DNS-01 renewals (`edge` profile) |

@@ -1,0 +1,15 @@
+# Keep build contexts small and never send secrets or local state to the Docker daemon.
+.git
+.github
+.env
+secrets/
+**/bin/
+**/obj/
+**/node_modules/
+frontend/dist/
+**/TestResults/
+e2e/
+mobile/
+docs/
+*.md
+!frontend/**/*.md
