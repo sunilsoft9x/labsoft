@@ -56,6 +56,9 @@ Commit that file on your branch and push. A different agent (Claude) will pick i
 dotnet build backend/LabSoft.sln -warnaserror
 npm --prefix frontend run build
 npm --prefix frontend run test
+./ops/make-secrets.sh        # production: create ./secrets once on the server (never commit)
+docker compose up -d --build --wait   # production stack (compose.yaml, Guide 6.1)
+./scripts/compose-smoke.sh   # production stack smoke test (throwaway secrets and volumes)
 ```
 
 ## Stack (see guide section 1.3)

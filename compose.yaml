@@ -1,0 +1,164 @@
+# LabSoft production stack (Guide 6.1). Run on the server from the repository root:
+#   ./ops/make-secrets.sh          # once; writes ./secrets (never commit it)
+#   cp .env.example .env           # then fill in the client ids and LAN address
+#   docker compose up -d --build --wait
+# cloudflared and certbot are behind the "edge" profile until T-33/T-34 finish their configuration:
+#   docker compose --profile edge up -d
+name: labsoft
+
+x-api-image: &api-image
+  image: labsoft-api:${APP_VERSION:-dev}
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+
+services:
+  postgres:
+    image: postgres:18.7-bookworm
+    environment:
+      POSTGRES_DB: labsoft
+      POSTGRES_USER: labsoft_owner
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_owner_password
+      TZ: UTC
+    secrets: [pg_owner_password]
+    volumes:
+      # PostgreSQL 18 images keep data under /var/lib/postgresql/18/docker
+      - pgdata:/var/lib/postgresql
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U labsoft_owner -d labsoft"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    shm_size: 256mb
+    restart: unless-stopped
+    # No ports: PostgreSQL is reachable only on the internal network.
+
+  migrate:
+    # One-shot: applies EF migrations as the owner role, sets the labsoft_app password, then exits.
+    <<: *api-image
+    command: ["migrate"]
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      ConnectionStrings__DbFile: /run/secrets/db_owner_conn
+      Database__AppPasswordFile: /run/secrets/pg_app_password
+    secrets: [db_owner_conn, pg_app_password]
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [internal]
+    healthcheck: { disable: true }
+    restart: "no"
+
+  api:
+    <<: *api-image
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+      TZ: UTC
+      ConnectionStrings__DbFile: /run/secrets/db_app_conn
+      DataProtection__KeysPath: /var/lib/labsoft/keys
+      Proxy__NginxIp: 172.30.0.10
+      Smtp__Host: ${SMTP_HOST:-smtp-relay.gmail.com}
+      Smtp__Port: ${SMTP_PORT:-587}
+      Smtp__From: ${SMTP_FROM:-labsoft-noreply@chitkara.edu.in}
+      Google__ClientIds__0: ${GOOGLE_WEB_CLIENT_ID:?set GOOGLE_WEB_CLIENT_ID in .env}
+      Google__ClientIds__1: ${GOOGLE_ANDROID_CLIENT_ID:-}
+      Google__ClientIds__2: ${GOOGLE_IOS_CLIENT_ID:-}
+      Authentication__GoogleHostedDomain: ${GOOGLE_HOSTED_DOMAIN:-chitkara.edu.in}
+    secrets: [db_app_conn, jwt_signing_key, receipt_hmac_key]
+    volumes:
+      - dpkeys:/var/lib/labsoft/keys
+    depends_on:
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    networks:
+      internal: { ipv4_address: 172.30.0.20 }
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits: { memory: 1g }
+    restart: unless-stopped
+
+  nginx:
+    image: labsoft-web:${APP_VERSION:-dev}
+    build:
+      context: .
+      dockerfile: nginx/Dockerfile
+    user: "101:101"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      # T-32 interim: HTTP on the host's loopback only. T-33 publishes the LAN TLS listener
+      # on ${LAN_BIND_IP}:443 and adds the tunnel listener on 8081 (never published).
+      - "127.0.0.1:${WEB_HTTP_PORT:-8080}:8080"
+    volumes:
+      - certs:/etc/letsencrypt:ro
+    depends_on:
+      api: { condition: service_healthy }
+    networks:
+      internal: { ipv4_address: 172.30.0.10 }
+    restart: unless-stopped
+
+  cloudflared:
+    profiles: [edge]
+    image: cloudflare/cloudflared:2026.12.0
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN_FILE: /run/secrets/cf_tunnel_token
+    secrets: [cf_tunnel_token]
+    networks: [internal]
+    restart: unless-stopped
+
+  certbot:
+    profiles: [edge]
+    image: certbot/dns-cloudflare:v5.11.0
+    entrypoint: >-
+      /bin/sh -c 'trap exit TERM; while :; do certbot renew --dns-cloudflare
+      --dns-cloudflare-credentials /run/secrets/cf_dns_api --quiet; sleep 12h; done'
+    secrets: [cf_dns_api]
+    volumes:
+      - certs:/etc/letsencrypt
+    restart: unless-stopped
+
+networks:
+  internal:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  pgdata: {}
+  certs: {}
+  dpkeys: {}
+
+secrets:
+  pg_owner_password:
+    file: ${SECRETS_DIR:-./secrets}/pg_owner_password
+  pg_app_password:
+    file: ${SECRETS_DIR:-./secrets}/pg_app_password
+  db_owner_conn:
+    file: ${SECRETS_DIR:-./secrets}/db_owner_conn
+  db_app_conn:
+    file: ${SECRETS_DIR:-./secrets}/db_app_conn
+  jwt_signing_key:
+    file: ${SECRETS_DIR:-./secrets}/jwt_signing_key
+  receipt_hmac_key:
+    file: ${SECRETS_DIR:-./secrets}/receipt_hmac_key
+  cf_tunnel_token:
+    file: ${SECRETS_DIR:-./secrets}/cf_tunnel_token
+  cf_dns_api:
+    file: ${SECRETS_DIR:-./secrets}/cf_dns_api.ini

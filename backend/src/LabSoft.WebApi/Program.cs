@@ -16,10 +16,13 @@ using LabSoft.WebApi.Organization;
 using LabSoft.WebApi.Students;
 using LabSoft.WebApi.Reports;
 using LabSoft.WebApi;
+using LabSoft.WebApi.Hosting;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -66,9 +69,10 @@ if (importStudents)
 
 // Read the connection string lazily from the built configuration. Reading it here, before
 // Build(), misses configuration added later (WebApplicationFactory, key-per-file secrets).
+// ConnectionStrings:DbFile names a Docker secret file holding the connection string (Guide 6.1).
 static string RequireConnectionString(IServiceProvider services) =>
-    services.GetRequiredService<IConfiguration>().GetConnectionString("Db")
-    ?? throw new InvalidOperationException("ConnectionStrings:Db is required.");
+    HostingConfiguration.ResolveConnectionString(services.GetRequiredService<IConfiguration>())
+    ?? throw new InvalidOperationException("ConnectionStrings:Db (or ConnectionStrings:DbFile) is required.");
 
 {
     builder.Services.AddDbContext<AppDbContext>((services, options) =>
@@ -77,6 +81,16 @@ static string RequireConnectionString(IServiceProvider services) =>
     if (!migrate && !seed && !importStudents)
     {
         builder.Services.AddScoped<TxRunner>();
+        // The API container's root filesystem is read-only, so the key ring lives on a mounted volume
+        // (DataProtection:KeysPath). Without it, sessions and antiforgery tokens break on every restart.
+        var dataProtection = builder.Services.AddDataProtection().SetApplicationName("LabSoft");
+        if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath)
+        {
+            dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+        }
+        builder.Services.AddHealthChecks()
+            .AddCheck<DatabaseReadinessCheck>("database", tags: ["ready"])
+            .AddCheck<OutboxLagCheck>("outbox", tags: ["ready"]);
         builder.Services.AddScoped<LedgerWriter>();
         builder.Services.AddScoped<StockService>();
         builder.Services.AddScoped<PurchaseOrderService>();
@@ -234,6 +248,11 @@ if (migrate)
         GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA hangfire TO labsoft_app;
         GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA hangfire TO labsoft_app;
         """);
+    if (builder.Configuration["Database:AppPasswordFile"] is { Length: > 0 } appPasswordFile)
+    {
+        await HostingConfiguration.SetAppRolePasswordAsync(RequireConnectionString(scope.ServiceProvider), appPasswordFile);
+        Console.WriteLine("Set the labsoft_app role password from the secret file.");
+    }
     return;
 }
 
@@ -290,6 +309,12 @@ app.MapGet("/health/live", () => Results.Ok(new { status = "ok" }));
 
 if (!migrate && !seed)
 {
+    app.MapHealthChecks("/health/ready", new HealthCheckOptions
+        {
+            Predicate = check => check.Tags.Contains("ready"),
+            ResponseWriter = HostingConfiguration.WriteReadinessResponse
+        })
+        .WithMetadata(new HttpMethodMetadata(["GET"]));
     app.UseMiddleware<LabAuthorizationExceptionMiddleware>();
     app.UseRouting();
     app.UseRateLimiter();

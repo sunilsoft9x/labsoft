@@ -13,6 +13,7 @@ public sealed class AuthorizationMatrixTests(WebApplicationFactory<Program> fact
     internal static readonly RouteCase[] Matrix =
     [
         new("GET", "/health/live", Access.Public),
+        new("GET", "/health/ready", Access.Public),
         new("GET", "/openapi/{documentName}.json", Access.Public),
         new("POST", "/api/auth/google", Access.Public),
         new("POST", "/api/auth/mobile/google", Access.Public),
