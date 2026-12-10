@@ -1,8 +1,13 @@
 import { apiRequest } from './client';
 import {
   AssetUnit,
+  HourlyIssueRequest,
+  IssueResult,
   Item,
   ItemRequest,
+  LabCourseMapping,
+  LabSettings,
+  ScanResult,
   StockLedgerEntry,
   StorageLocation,
   StorageLocationRequest,
@@ -74,5 +79,31 @@ export function createLocation(
   return apiRequest<StorageLocation>(`/labs/${encodeURIComponent(labId)}/locations`, {
     method: 'POST',
     body,
+  });
+}
+
+export function scanCode(labId: string, code: string): Promise<ScanResult> {
+  return apiRequest<ScanResult>(
+    `/labs/${encodeURIComponent(labId)}/scan/${encodeURIComponent(code)}`,
+  );
+}
+
+export function listLabCourses(labId: string): Promise<LabCourseMapping[]> {
+  return apiRequest<LabCourseMapping[]>(`/labs/${encodeURIComponent(labId)}/courses`);
+}
+
+export function getLabSettings(labId: string): Promise<LabSettings> {
+  return apiRequest<LabSettings>(`/labs/${encodeURIComponent(labId)}/settings`);
+}
+
+export function createHourlyIssue(
+  labId: string,
+  body: HourlyIssueRequest,
+  idempotencyKey: string,
+): Promise<IssueResult> {
+  return apiRequest<IssueResult>(`/labs/${encodeURIComponent(labId)}/issues`, {
+    method: 'POST',
+    body,
+    idempotencyKey,
   });
 }

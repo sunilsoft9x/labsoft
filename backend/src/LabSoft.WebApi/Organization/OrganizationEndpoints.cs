@@ -29,7 +29,13 @@ public sealed record LabResponse(Guid Id, Guid DepartmentId, string Code, string
 public sealed record CourseResponse(Guid Id, Guid DepartmentId, string CourseCode, string CourseName,
     string Vertical, bool IsActive);
 /// <summary>A course assigned to a lab.</summary>
-public sealed record MappingResponse(Guid LabId, Guid CourseId, bool IsPrimary);
+public sealed record MappingResponse(
+    Guid LabId,
+    Guid CourseId,
+    bool IsPrimary,
+    string? CourseCode = null,
+    string? CourseName = null,
+    bool IsActive = true);
 /// <summary>Resolved lab settings.</summary>
 public sealed record SettingsResponse(Guid? LabId, int HourlyDefaultMin, int HourlyMaxExtensionMin,
     int DaysDefault, int DaysMax, TimeOnly OpenTime, TimeOnly CloseTime, int[] WorkingDays);
@@ -390,8 +396,19 @@ public static class OrganizationEndpoints
         var lab = await db.Labs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == labId, ct);
         if (lab is null) return TypedResults.NotFound();
         if (!await CanReadLab(lab, user, db, ct)) return TypedResults.Forbid();
-        var mappings = await db.LabCourseMappings.AsNoTracking().Where(x => x.LabId == labId)
-            .Select(x => new MappingResponse(x.LabId, x.CourseId, x.IsPrimary)).ToListAsync(ct);
+        var mappings = await (
+            from mapping in db.LabCourseMappings.AsNoTracking()
+            join course in db.Courses.AsNoTracking() on mapping.CourseId equals course.Id
+            where mapping.LabId == labId
+            orderby mapping.IsPrimary descending, course.CourseCode
+            select new MappingResponse(
+                mapping.LabId,
+                mapping.CourseId,
+                mapping.IsPrimary,
+                course.CourseCode,
+                course.CourseName,
+                course.IsActive))
+            .ToListAsync(ct);
         return TypedResults.Ok(mappings);
     }
 
@@ -410,7 +427,7 @@ public static class OrganizationEndpoints
         if (mapping is null) { mapping = new LabCourseMapping { LabId = labId, CourseId = courseId }; db.LabCourseMappings.Add(mapping); }
         mapping.IsPrimary = request.IsPrimary;
         await db.SaveChangesAsync(ct);
-        return TypedResults.Ok(new MappingResponse(labId, courseId, mapping.IsPrimary));
+        return TypedResults.Ok(new MappingResponse(labId, courseId, mapping.IsPrimary, course.CourseCode, course.CourseName, course.IsActive));
     }
 
     private static async Task<IResult> DeleteMapping(Guid labId, Guid courseId, ICurrentUser user, IPermissionService permissions, AppDbContext db, CancellationToken ct)

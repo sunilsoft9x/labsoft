@@ -30,6 +30,11 @@ export interface ProblemDetails {
   detail?: string;
   instance?: string;
   errors?: Record<string, string[]>;
+  itemId?: string;
+  itemName?: string;
+  limit?: number | string;
+  outstanding?: number | string;
+  [key: string]: unknown;
 }
 
 export class ApiError extends Error {
@@ -198,4 +203,82 @@ export interface StudentIssue {
   dueAt: string | null;
   closedAt: string | null;
   lines: StudentIssueLine[];
+}
+
+export type IdentificationMethod = 'IdCardScan' | 'RollNoTyped';
+
+export interface StudentScan {
+  id: string;
+  rollNo: string;
+  fullName: string;
+  program: string;
+  batch: string;
+}
+
+export type ScanResult =
+  | { type: 'item'; item: Item }
+  | { type: 'asset'; assetUnit: AssetUnit }
+  | { type: 'location'; location: StorageLocation }
+  | { type: 'student'; student: StudentScan };
+
+export interface StudentOpenIssue {
+  id: string;
+  referenceNumber: number;
+  type: number | string;
+  status: number | string;
+  issuedAt: string | null;
+  dueAt: string | null;
+}
+
+export interface StudentLookup {
+  id: string;
+  rollNo: string;
+  fullName: string;
+  email: string;
+  program: string;
+  batch: string;
+  semester: number | null;
+  activeHolds: StudentHold[];
+  openIssues: StudentOpenIssue[];
+}
+
+export interface LabCourseMapping {
+  labId: string;
+  courseId: string;
+  isPrimary: boolean;
+  courseCode?: string | null;
+  courseName?: string | null;
+  isActive?: boolean;
+}
+
+export interface LabSettings {
+  labId: string | null;
+  hourlyDefaultMin: number;
+  hourlyMaxExtensionMin: number;
+  daysDefault: number;
+  daysMax: number;
+  openTime: string;
+  closeTime: string;
+  workingDays: number[];
+}
+
+export interface CreateIssueLineRequest {
+  itemId: string;
+  qty: number;
+  assetUnitId: string | null;
+}
+
+export interface HourlyIssueRequest {
+  studentId: string;
+  courseId: string | null;
+  identificationMethod: IdentificationMethod;
+  durationMinutes: number | null;
+  purpose: string | null;
+  lines: CreateIssueLineRequest[];
+}
+
+export interface IssueResult {
+  id: string;
+  referenceNumber: number;
+  dueAt: string;
 }

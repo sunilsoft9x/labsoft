@@ -73,21 +73,51 @@ describe('Web app shell and auth routing', () => {
       ],
     };
 
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify(mePayload), {
+    let signedOut = false;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/me') {
+        if (signedOut) {
+          return new Response(null, { status: 401 });
+        }
+        return new Response(JSON.stringify(mePayload), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
-        }),
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ requestToken: 'csrf-token' }), {
+        });
+      }
+      if (url === '/api/antiforgery') {
+        return new Response(JSON.stringify({ requestToken: 'csrf-token' }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
-        }),
-      )
-      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+        });
+      }
+      if (url === '/api/auth/logout') {
+        signedOut = true;
+        return new Response(null, { status: 204 });
+      }
+      if (url === '/api/units' || url === '/api/labs/lab-1/courses') {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url === '/api/labs/lab-1/settings') {
+        return new Response(
+          JSON.stringify({
+            labId: 'lab-1',
+            hourlyDefaultMin: 120,
+            hourlyMaxExtensionMin: 60,
+            daysDefault: 7,
+            daysMax: 60,
+            openTime: '09:00:00',
+            closeTime: '17:00:00',
+            workingDays: [1, 2, 3, 4, 5, 6],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(null, { status: 404 });
+    });
     vi.stubGlobal('fetch', fetchMock);
 
     renderAt('/');

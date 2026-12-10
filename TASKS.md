@@ -88,7 +88,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   React 19 app with router, layout, Google Identity Services button, API client per Guide 5.5 (cookies, CSRF header, Idempotency-Key), decimal helper (Guide 5.3), role-aware navigation from `/api/me`.
   Done when: login works against the dev backend in the browser; no token appears in localStorage or sessionStorage.
 
-- [ ] **T-19 Counter desk screen (/desk)** · Tool: Antigravity · Depends: T-14, T-18
+- [x] **T-19 Counter desk screen (/desk)** · Tool: Antigravity · Depends: T-14, T-18
   Behaviour in Guide 5.2: single scan field, student panel with holds, basket, Hourly issue, keyboard shortcuts.
   Done when: Playwright test completes a two-item checkout with keyboard only; a student with a hold cannot be issued to.
 

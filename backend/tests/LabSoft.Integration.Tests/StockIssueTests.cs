@@ -171,6 +171,23 @@ public sealed class StockIssueTests(StockIssueFixture fixture) : IClassFixture<S
     }
 
     [Fact]
+    public async Task UnmappedCourse_ThrowsInvalidCourse_WhileMappedCourseSucceeds()
+    {
+        var item = await fixture.CreateItemAsync(5);
+        var unmappedCourseId = await fixture.CreateCourseAsync("UNMAPPED-1", mapToLab: false);
+        var mappedCourseId = await fixture.CreateCourseAsync("MAPPED-1", mapToLab: true);
+
+        var error = await Assert.ThrowsAsync<IssueConflictException>(
+            () => fixture.IssueAsync([new(item, 1, null)], courseId: unmappedCourseId));
+        Assert.Equal("invalid_course", error.Code);
+
+        var success = await fixture.IssueAsync([new(item, 1, null)], courseId: mappedCourseId);
+        await using var db = fixture.CreateDb();
+        var savedIssue = await db.Issues.SingleAsync(i => i.Id == success.Id);
+        Assert.Equal(mappedCourseId, savedIssue.CourseId);
+    }
+
+    [Fact]
     public async Task ConcurrentSettlements_OnlyOneSucceeds()
     {
         var item = await fixture.CreateItemAsync(10, kind: ItemKind.Consumable, unitCode: "m");
@@ -289,7 +306,28 @@ public sealed class StockIssueFixture : IAsyncLifetime
             token => service.ReturnAsync(lineId, new ReturnCommand(quantity), cancellationToken: token));
     }
 
-    public async Task<IssueResult> IssueAsync(IReadOnlyList<CreateIssueLine> lines, bool rollBack = false)
+    public async Task<Guid> CreateCourseAsync(string code, bool mapToLab)
+    {
+        await using var db = CreateDb();
+        var course = new Course
+        {
+            DepartmentId = departmentId,
+            CourseCode = code,
+            CourseName = $"Course {code}",
+            Vertical = "Test",
+            IsActive = true
+        };
+        db.Courses.Add(course);
+        if (mapToLab)
+        {
+            db.LabCourseMappings.Add(new LabCourseMapping { LabId = labId, CourseId = course.Id });
+        }
+
+        await db.SaveChangesAsync();
+        return course.Id;
+    }
+
+    public async Task<IssueResult> IssueAsync(IReadOnlyList<CreateIssueLine> lines, bool rollBack = false, Guid? courseId = null)
     {
         await using var db = CreateDb();
         var current = new TestUser(staffId);
@@ -298,7 +336,7 @@ public sealed class StockIssueFixture : IAsyncLifetime
         var runner = new TxRunner(db, NullLogger<TxRunner>.Instance);
         return await runner.RunAsync(new DatabaseScope([labId], false), async token =>
         {
-            var result = await service.IssueAsync(labId, new CreateIssueCommand(studentId, null,
+            var result = await service.IssueAsync(labId, new CreateIssueCommand(studentId, courseId,
                 IdentificationMethod.RollNoTyped, null, null, lines), cancellationToken: token);
             if (rollBack) throw new InvalidOperationException("Test rollback after save.");
             return result;

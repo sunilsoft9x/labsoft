@@ -76,9 +76,15 @@ public sealed class StockService(
             .Select(line => line.AssetUnitId!.Value).ToArray();
         if (assetIds.Distinct().Count() != assetIds.Length)
             throw new IssueConflictException("invalid_asset", "An asset cannot occur twice in a basket.");
-        if (command.CourseId is Guid courseId &&
-            !await db.Courses.AsNoTracking().AnyAsync(course => course.Id == courseId && course.IsActive, cancellationToken))
-            throw new IssueConflictException("invalid_course", "Course not found or inactive.");
+        if (command.CourseId is Guid courseId)
+        {
+            if (!await db.Courses.AsNoTracking().AnyAsync(course => course.Id == courseId && course.IsActive, cancellationToken))
+                throw new IssueConflictException("invalid_course", "Course not found or inactive.");
+            if (!await db.LabCourseMappings.AsNoTracking().AnyAsync(
+                    mapping => mapping.LabId == lab.Id && mapping.CourseId == courseId,
+                    cancellationToken))
+                throw new IssueConflictException("invalid_course", "Course is not mapped to this lab.");
+        }
 
         var basket = command.Lines.GroupBy(line => line.ItemId)
             .ToDictionary(group => group.Key, group => group.Sum(line => line.Qty));
