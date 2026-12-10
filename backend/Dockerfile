@@ -20,6 +20,7 @@ RUN --mount=type=secret,id=extra_ca,required=false \
     dotnet restore backend/src/LabSoft.WebApi/LabSoft.WebApi.csproj
 COPY backend/ backend/
 COPY ops/seed/ ops/seed/
+COPY ops/cloudflare/ ops/cloudflare/
 RUN dotnet publish backend/src/LabSoft.WebApi/LabSoft.WebApi.csproj -c Release -o /app \
         --no-restore -p:UseAppHost=false -warnaserror
 

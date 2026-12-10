@@ -5,6 +5,10 @@
 #   docker compose -f compose.yaml -f compose.lan.yaml up -d --wait
 #   docker compose -f compose.yaml -f compose.lan.yaml --profile certs up -d certbot
 services:
+  api:
+    environment:
+      CloudflareAccess__RequireTunnel: "false"   # LAN requests come straight from nginx's LAN listener
+
   nginx:
     environment:
       LAN_LISTENER: "on"

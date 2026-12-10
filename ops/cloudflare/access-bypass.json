@@ -1,0 +1,25 @@
+{
+  "_comment": "Single source of truth for the Cloudflare Access Bypass paths (Spec 7.2). The API's CloudflareAccessMiddleware loads this file, ops/cloudflare/print-access-setup.sh prints the dashboard entries from it, and a test checks both against the student routes. Cloudflare path rules: '/x/*' covers '/x/...' but not '/x' itself, so both are listed. Every other path on the hostname is behind the staff Allow policy.",
+  "bypass": [
+    "/login",
+    "/student",
+    "/student/*",
+    "/index.html",
+    "/assets/*",
+    "/api/auth/google",
+    "/api/auth/logout",
+    "/api/antiforgery",
+    "/api/me",
+    "/api/students/me",
+    "/api/students/me/*",
+    "/health/live"
+  ],
+  "mobile": {
+    "_comment": "Android staff app (decision 2026-12-10): one Access Bypass path. nginx's tunnel listener rewrites /m/api/... to /api/... and sets X-LabSoft-Client: mobile; the API then accepts only mobile Bearer tokens (or the mobile sign-in/refresh endpoints) on those requests.",
+    "path": "/m/api/*",
+    "signInPaths": [
+      "/api/auth/mobile/google",
+      "/api/auth/mobile/refresh"
+    ]
+  }
+}
