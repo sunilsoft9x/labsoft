@@ -18,6 +18,11 @@ public sealed class OutboxScheduler(
             return Task.CompletedTask;
         }
 
+        using (var scope = services.CreateScope())
+        {
+            _ = scope.ServiceProvider.GetRequiredService<ReceiptRenderer>();
+            _ = scope.ServiceProvider.GetRequiredService<IMailSender>();
+        }
         var storage = services.GetRequiredService<JobStorage>();
         var manager = new RecurringJobManager(storage);
         manager.AddOrUpdate("outbox", Job.FromExpression<OutboxDispatcher>(

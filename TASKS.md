@@ -76,7 +76,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   `ReturnAsync` from Guide 4.4.
   Done when: solder scenario (500 m, issue 10, settle with 6 returned) gives available 496, total 496 and the three expected ledger rows; a second settlement on the same line returns 409; returnables reject fractions; serialised unit returns to Available.
 
-- [ ] **T-16 Outbox, mail sender, receipts** · Tool: Copilot · Depends: T-14
+- [x] **T-16 Outbox, mail sender, receipts** · Tool: Copilot · Depends: T-14
   Outbox table use, `OutboxDispatcher` (SKIP LOCKED, one SMTP connection per batch, backoff), MailKit sender for the Workspace SMTP relay, issue and return receipt templates in IST with the HMAC verification code.
   Done when: rolled-back transactions leave no outbox row; duplicate dedupe keys send once (Mailpit check); SMTP failure backs off and marks Failed after 8 attempts.
 

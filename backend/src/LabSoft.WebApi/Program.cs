@@ -88,9 +88,10 @@ static string RequireConnectionString(IServiceProvider services) =>
             var configuration = sp.GetRequiredService<IConfiguration>();
             var key = configuration["Receipt:HmacKey"] ??
                 File.ReadAllText(configuration["Receipt:HmacKeyFile"] ?? "/run/secrets/receipt_hmac_key").Trim();
+            var hmacKey = Convert.FromBase64String(key);
+            if (hmacKey.Length == 0) throw new InvalidOperationException("Receipt HMAC key is required.");
             return new ReceiptRenderer(sp.GetRequiredService<AppDbContext>(),
-                configuration["Smtp:From"] ?? throw new InvalidOperationException("Smtp:From is required."),
-                Convert.FromBase64String(key));
+                configuration["Smtp:From"] ?? throw new InvalidOperationException("Smtp:From is required."), hmacKey);
         });
         builder.Services.AddHangfire((sp, configuration) =>
             configuration.UsePostgreSqlStorage(

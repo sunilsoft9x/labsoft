@@ -84,6 +84,7 @@ public sealed class OutboxDispatcher(
         if (!await AdvisoryLockAsync(message.Id, release: false, cancellationToken)) return null;
         try
         {
+            // Persist the attempt before SMTP; the session lock survives the commit until the outcome is saved.
             message.Attempts++;
             message.LastError = "Delivery outcome unknown: attempt interrupted.";
             message.NextAttemptAt = now.AddMinutes(Math.Min(Math.Pow(2, message.Attempts), 1440));

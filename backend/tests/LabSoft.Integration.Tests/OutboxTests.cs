@@ -1,10 +1,12 @@
 using System.Net.Http.Json;
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using LabSoft.Domain;
+using LabSoft.Domain.Entities;
 using LabSoft.Infrastructure.Notifications;
 using LabSoft.Infrastructure.Persistence;
 using LabSoft.Infrastructure.Stock;
@@ -55,7 +57,13 @@ public sealed class OutboxTests(OutboxFixture fixture) : IClassFixture<OutboxFix
         });
         Assert.Contains(rawMessages, raw => raw.Contains("Due: 2026-12-07 13:30 IST", StringComparison.Ordinal));
         Assert.Contains(rawMessages, raw => raw.Contains("returned 6, consumed 4", StringComparison.Ordinal));
-        Assert.All(rawMessages, raw => Assert.Contains("Verification code:", raw, StringComparison.Ordinal));
+        var digest = HMACSHA256.HashData(Encoding.UTF8.GetBytes("test-hmac-key"), Encoding.UTF8.GetBytes(issue.Id.ToString("D")));
+        var expectedCode = Convert.ToHexString(digest.AsSpan(0, 8));
+        Assert.All(rawMessages, raw =>
+        {
+            Assert.Contains($"Verification code: {expectedCode}", raw, StringComparison.Ordinal);
+            Assert.DoesNotContain("cost", raw, StringComparison.OrdinalIgnoreCase);
+        });
     }
 
     [Fact]
@@ -101,6 +109,14 @@ public sealed class OutboxTests(OutboxFixture fixture) : IClassFixture<OutboxFix
         await fixture.ResetAsync();
         var item = await fixture.Stock.CreateItemAsync(1);
         var issue = await fixture.Stock.IssueAsync([new(item, 1, null)]);
+        await using (var setup = fixture.Stock.CreateDb())
+        {
+            setup.StaffUsers.Add(new StaffUser
+            {
+                Email = $"{Guid.NewGuid():N}@chitkara.edu.in", FullName = "Administrator", IsSuperAdmin = true
+            });
+            await setup.SaveChangesAsync();
+        }
         var sender = new MailSender("127.0.0.1", 1, false);
         for (var attempt = 1; attempt <= 8; attempt++)
         {
@@ -114,42 +130,128 @@ public sealed class OutboxTests(OutboxFixture fixture) : IClassFixture<OutboxFix
             Assert.Equal(attempt == 8 ? NotificationStatus.Failed : NotificationStatus.Pending, row.Status);
             fixture.Clock.Now = new DateTimeOffset(row.NextAttemptAt, TimeSpan.Zero);
         }
+        await using var verify = fixture.Stock.CreateDb();
+        var failed = await verify.NotificationOutbox.SingleAsync(row => row.DedupeKey == $"issue-receipt:{issue.Id}");
+        Assert.Single(await verify.NotificationOutbox.Where(row => row.DedupeKey.StartsWith($"outbox-failed:{failed.Id}")).ToListAsync());
+    }
+
+    [Fact]
+    public async Task ConcurrentDispatchers_DoNotSendAClaimedMessageTwice()
+    {
+        await fixture.ResetAsync();
+        var item = await fixture.Stock.CreateItemAsync(1);
+        await fixture.Stock.IssueAsync([new(item, 1, null)]);
+        var sender = new BlockingSender();
+        var first = fixture.DispatchAsync(sender);
+        try
+        {
+            await sender.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            fixture.Clock.Now = fixture.Clock.Now.AddMinutes(3);
+            await fixture.DispatchAsync(sender);
+            Assert.Equal(1, sender.SendCount);
+        }
+        finally
+        {
+            sender.Release.TrySetResult(true);
+            await first;
+        }
+        await using var db = fixture.Stock.CreateDb();
+        Assert.Equal(NotificationStatus.Sent, (await db.NotificationOutbox.SingleAsync()).Status);
+    }
+
+    [Fact]
+    public async Task InterruptedSend_IsRetriedAfterBackoffWithSameMessageId()
+    {
+        await fixture.ResetAsync();
+        var item = await fixture.Stock.CreateItemAsync(1);
+        await fixture.Stock.IssueAsync([new(item, 1, null)]);
+        using var cancellation = new CancellationTokenSource();
+        var sender = new BlockingSender();
+        var first = fixture.DispatchAsync(sender, cancellation.Token);
+        await sender.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        await using var db = fixture.Stock.CreateDb();
+        var row = await db.NotificationOutbox.AsNoTracking().SingleAsync();
+        Assert.Equal(NotificationStatus.Pending, row.Status);
+        Assert.Equal(1, row.Attempts);
+        Assert.Contains("interrupted", row.LastError, StringComparison.OrdinalIgnoreCase);
+        var retry = new RecordingSender(failOnSend: 0);
+        await fixture.DispatchAsync(retry);
+        Assert.Empty(retry.MessageIds);
+        fixture.Clock.Now = new DateTimeOffset(row.NextAttemptAt, TimeSpan.Zero);
+        await fixture.DispatchAsync(retry);
+        Assert.Equal($"outbox-{row.Id:D}@labsoft", Assert.Single(retry.MessageIds));
+        Assert.Equal(NotificationStatus.Sent, (await db.NotificationOutbox.AsNoTracking().SingleAsync()).Status);
     }
 
     [Fact]
     public async Task Migrate_ProvisionsHangfireForRuntimeRoleAndRegistersDispatcher()
     {
-            await fixture.ResetAsync();
-            await using var db = fixture.Stock.CreateDb();
-            await db.Database.ExecuteSqlRawAsync("ALTER ROLE labsoft_app PASSWORD 'labsoft_test_password'");
-            var ownerConnection = db.Database.GetConnectionString()!;
-            var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
-            start.ArgumentList.Add(typeof(Program).Assembly.Location);
-            start.ArgumentList.Add("migrate");
-            start.Environment["ConnectionStrings__Db"] = ownerConnection;
-            using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start migration.");
-            var stdout = process.StandardOutput.ReadToEndAsync();
-            var stderr = process.StandardError.ReadToEndAsync();
-            await process.WaitForExitAsync();
-            Assert.True(process.ExitCode == 0, (await stdout) + (await stderr));
+        await fixture.ResetAsync();
+        await using var db = fixture.Stock.CreateDb();
+        await db.Database.ExecuteSqlRawAsync("ALTER ROLE labsoft_app PASSWORD 'labsoft_test_password'");
+        var ownerConnection = db.Database.GetConnectionString()!;
+        var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
+        start.ArgumentList.Add(typeof(Program).Assembly.Location);
+        start.ArgumentList.Add("migrate");
+        start.Environment["ConnectionStrings__Db"] = ownerConnection;
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start migration.");
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        Assert.True(process.ExitCode == 0, (await stdout) + (await stderr));
 
-            var runtimeConnection = new NpgsqlConnectionStringBuilder(ownerConnection)
+        var runtimeConnection = new NpgsqlConnectionStringBuilder(ownerConnection)
+        {
+            Username = "labsoft_app", Password = "labsoft_test_password"
+        }.ConnectionString;
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                Username = "labsoft_app", Password = "labsoft_test_password"
-            }.ConnectionString;
-            await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-                builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                {
-                    ["ConnectionStrings:Db"] = runtimeConnection,
-                    ["Smtp:Host"] = fixture.Mailpit.Hostname,
-                    ["Smtp:Port"] = fixture.Mailpit.GetMappedPublicPort(1025).ToString(),
-                    ["Smtp:UseStartTls"] = "false",
-                    ["Smtp:From"] = "labsoft-noreply@chitkara.edu.in",
-                    ["Receipt:HmacKey"] = Convert.ToBase64String(Encoding.UTF8.GetBytes("test-hmac-key"))
-                })));
-            using var client = factory.CreateClient();
-            using var connection = factory.Services.GetRequiredService<JobStorage>().GetConnection();
-            Assert.Contains("outbox", connection.GetAllItemsFromSet("recurring-jobs"));
+                ["ConnectionStrings:Db"] = runtimeConnection,
+                ["Smtp:Host"] = fixture.Mailpit.Hostname,
+                ["Smtp:Port"] = fixture.Mailpit.GetMappedPublicPort(1025).ToString(),
+                ["Smtp:UseStartTls"] = "false",
+                ["Smtp:From"] = "labsoft-noreply@chitkara.edu.in",
+                ["Receipt:HmacKey"] = Convert.ToBase64String(Encoding.UTF8.GetBytes("test-hmac-key"))
+            })));
+        using var client = factory.CreateClient();
+        using var connection = factory.Services.GetRequiredService<JobStorage>().GetConnection();
+        Assert.Contains("outbox", connection.GetAllItemsFromSet("recurring-jobs"));
+        var item = await fixture.Stock.CreateItemAsync(1);
+        var issue = await fixture.Stock.IssueAsync([new(item, 1, null)]);
+        factory.Services.GetRequiredService<IBackgroundJobClient>()
+            .Enqueue<OutboxDispatcher>(job => job.RunAsync(CancellationToken.None));
+        var until = DateTime.UtcNow.AddSeconds(45);
+        NotificationStatus status;
+        do
+        {
+            status = await db.NotificationOutbox.AsNoTracking()
+                .Where(row => row.DedupeKey == $"issue-receipt:{issue.Id}")
+                .Select(row => row.Status).SingleAsync();
+            if (status == NotificationStatus.Sent) break;
+            await Task.Delay(250);
+        } while (DateTime.UtcNow < until);
+        Assert.Equal(NotificationStatus.Sent, status);
+        using var http = new HttpClient { BaseAddress = new Uri($"http://{fixture.Mailpit.Hostname}:{fixture.Mailpit.GetMappedPublicPort(8025)}") };
+        using var listing = await http.GetFromJsonAsync<JsonDocument>("/api/v1/messages");
+        Assert.Equal(1, listing!.RootElement.GetProperty("total").GetInt32());
+    }
+
+    private sealed class BlockingSender : IMailSender, IMailSession
+    {
+        public TaskCompletionSource<bool> Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<bool> Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int SendCount { get; private set; }
+        public Task<IMailSession> OpenAsync(CancellationToken cancellationToken) => Task.FromResult<IMailSession>(this);
+        public async Task SendAsync(MimeMessage message, CancellationToken cancellationToken)
+        {
+            SendCount++;
+            Started.TrySetResult(true);
+            await Release.Task.WaitAsync(cancellationToken);
+        }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class RecordingSender(int failOnSend) : IMailSender
@@ -199,11 +301,11 @@ public sealed class OutboxFixture : IAsyncLifetime
         response.EnsureSuccessStatusCode();
     }
 
-    public async Task DispatchAsync(IMailSender sender)
+    public async Task DispatchAsync(IMailSender sender, CancellationToken cancellationToken = default)
     {
         await using var db = Stock.CreateDb();
         var renderer = new ReceiptRenderer(db, "labsoft-noreply@chitkara.edu.in", Encoding.UTF8.GetBytes("test-hmac-key"));
-        await new OutboxDispatcher(db, sender, renderer, Clock, NullLogger<OutboxDispatcher>.Instance).RunAsync();
+        await new OutboxDispatcher(db, sender, renderer, Clock, NullLogger<OutboxDispatcher>.Instance).RunAsync(cancellationToken);
     }
 
     public async Task DisposeAsync()
