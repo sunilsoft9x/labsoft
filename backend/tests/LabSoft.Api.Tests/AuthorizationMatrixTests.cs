@@ -43,6 +43,9 @@ public sealed class AuthorizationMatrixTests(WebApplicationFactory<Program> fact
         new("PUT", "/api/departments/{departmentId:guid}/labs/{labId:guid}", Access.LabsManager),
         new("POST", "/api/labs/{labId:guid}/move-to/{departmentId:guid}", Access.SuperAdmin),
         new("POST", "/api/labs/{labId:guid}/archive", Access.LabsManager),
+        new("POST", "/api/labs/{labId:guid}/merge-into/{targetLabId:guid}", Access.LabsManager),
+        new("POST", "/api/transfers", Access.TransferApprover),
+        new("POST", "/api/labs/{labId:guid}/items/{itemId:guid}/shelf-writeoffs", Access.IncidentApprover),
         new("GET", "/api/departments/{departmentId:guid}/courses", Access.Staff),
         new("GET", "/api/departments/{departmentId:guid}/courses/{courseId:guid}", Access.Staff),
         new("POST", "/api/departments/{departmentId:guid}/courses", Access.DepartmentManager),
@@ -164,6 +167,7 @@ public sealed class AuthorizationMatrixTests(WebApplicationFactory<Program> fact
         AbsenceManager,
         IncidentReporter,
         IncidentApprover,
+        TransferApprover,
         PoRequester,
         PoApprover,
         PoReceiver

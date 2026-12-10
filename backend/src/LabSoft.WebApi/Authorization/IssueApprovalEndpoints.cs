@@ -62,7 +62,8 @@ public static class IssueApprovalEndpoints
         LabGuard guard, AppDbContext db, TimeProvider clock, HttpContext context, CancellationToken ct)
     {
         await guard.RequireAsync(labId, Perm.IssueDaysRequest, ct);
-        var lab = await db.Labs.AsNoTracking().SingleOrDefaultAsync(l => l.Id == labId, ct);
+        var lab = await db.Labs.FromSqlInterpolated($"SELECT * FROM labs WHERE id = {labId} FOR SHARE")
+            .AsNoTracking().SingleOrDefaultAsync(ct);
         if (lab is null || lab.Status != LabStatus.Active) return TypedResults.Conflict();
         if (!await db.Students.AnyAsync(s => s.Id == request.StudentId && s.IsActive, ct) ||
             !Enum.TryParse<IdentificationMethod>(request.IdentificationMethod, true, out var method) ||

@@ -114,7 +114,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Guide 4.6: Draft, Requested, Approved, receipts with moving average cost, asset units for serialised items.
   Done when: unapproved PO cannot be received; partial receipts work; average cost matches a hand-computed example.
 
-- [ ] **T-25 Inter-lab transfers, lab archive and merge** · Tool: Copilot · Depends: T-11, T-07 · Risk: High
+- [x] **T-25 Inter-lab transfers, lab archive and merge** · Tool: Copilot · Depends: T-11, T-07 · Risk: High
   Guide 4.7 and Spec 3.2 "Lab archive and shelf write-off" (shelf write-off, emptying a lab before archive).
   Done when: archive refuses with open issues; a shelf write-off keeps 0 <= available <= total and marks serialised units WrittenOff; transfer writes matching TransferOut/TransferIn rows; an archived lab is still listed with `includeArchived=true` and its ledger and issue history stay readable (Guide 4.7).
 

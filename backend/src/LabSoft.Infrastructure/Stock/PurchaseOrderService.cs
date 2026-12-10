@@ -31,7 +31,8 @@ public sealed class PurchaseOrderService(
     {
         RequireTransaction();
         await guard.RequireAsync(labId, Perm.PoRequest, cancellationToken);
-        var lab = await db.Labs.AsNoTracking().SingleOrDefaultAsync(lab => lab.Id == labId, cancellationToken)
+        var lab = await db.Labs.FromSqlInterpolated($"SELECT * FROM labs WHERE id = {labId} FOR SHARE")
+            .AsNoTracking().SingleOrDefaultAsync(cancellationToken)
             ?? throw new PurchaseOrderConflictException("lab_not_found", "Laboratory not found.");
         if (lab.Status != LabStatus.Active)
             throw new PurchaseOrderConflictException("lab_archived", "Purchase orders cannot be created for an archived laboratory.");

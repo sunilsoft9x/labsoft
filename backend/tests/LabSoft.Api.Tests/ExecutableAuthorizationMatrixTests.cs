@@ -46,6 +46,12 @@ public sealed partial class AuthenticationTests
             Id = foreignLabId, DepartmentId = otherDepartmentId, Code = "MATRIX-B",
             ShortCode = "MB", Name = "Foreign matrix lab", Location = "Test"
         });
+        db.Labs.Add(new Lab
+        {
+            Id = transferLabId, DepartmentId = departmentId, Code = "MATRIX-C",
+            ShortCode = "MC", Name = "Transfer matrix lab", Location = "Test"
+        });
+        db.StaffLabRoles.Add(new StaffLabRole { UserId = staffId, LabId = transferLabId, Role = LabRole.LabIncharge });
         db.StaffLabRoles.Add(new StaffLabRole { UserId = observerId, LabId = foreignLabId, Role = LabRole.LabIncharge });
         db.Units.Add(new Unit { Code = "pcs", Label = "pieces", AllowsFraction = false });
         db.Courses.Add(new Course
@@ -168,6 +174,7 @@ public sealed partial class AuthenticationTests
                     route.Pattern.StartsWith("/api/issue-lines/", StringComparison.Ordinal) ||
                     route.Pattern.StartsWith("/api/incidents/", StringComparison.Ordinal) ||
                     route.Pattern.StartsWith("/api/purchase-orders/", StringComparison.Ordinal) ||
+                    route.Pattern.Equals("/api/transfers", StringComparison.Ordinal) ||
                     route.Pattern.Equals("/api/labels", StringComparison.Ordinal);
                 var valid = allowed
                     ? response.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) &&
@@ -190,6 +197,7 @@ public sealed partial class AuthenticationTests
             {
                 "documentName" => "v1",
                 "labId" => labId.ToString(),
+                "targetLabId" => transferLabId.ToString(),
                 "departmentId" => departmentId.ToString(),
                 "itemId" => ids.Item.ToString(),
                 "id" when pattern.StartsWith("/api/purchase-orders/", StringComparison.Ordinal) =>
@@ -222,6 +230,8 @@ public sealed partial class AuthenticationTests
         "/api/labs/{labId:guid}/items" or "/api/labs/{labId:guid}/items/{itemId:guid}" when route.Method != "GET" =>
             new { sku = route.Method == "POST" ? "NEW-MATRIX-ITEM" : "MATRIX-ITEM", name = "Matrix item", category = "Test", kind = "Returnable", tracking = "Serialised", unitCode = "pcs", locationId = ids.Location, minThreshold = 0 },
         "/api/labs/{labId:guid}/locations" when route.Method == "POST" => new { level = "Almirah", code = "NEW-MATRIX" },
+        "/api/transfers" => new { fromItemId = ids.Item, toLabId = transferLabId, assetUnitId = ids.Asset, reason = "Matrix transfer" },
+        "/api/labs/{labId:guid}/items/{itemId:guid}/shelf-writeoffs" => new { qty = 1, assetUnitIds = new[] { ids.Asset }, reason = "Matrix writeoff" },
         "/api/labels" => new { itemIds = new[] { ids.Item }, format = "50x25" },
         "/api/labs/{labId:guid}/issues" => new { studentId, courseId = ids.Course, identificationMethod = "RollNoTyped", lines = new[] { new { itemId = ids.Item, qty = 1, assetUnitId = ids.Asset } } },
         "/api/labs/{labId:guid}/issue-requests" => new { studentId, identificationMethod = "RollNoTyped", durationDays = 1, lines = new[] { new { itemId = ids.Item, qty = 1 } } },
@@ -259,6 +269,7 @@ public sealed partial class AuthenticationTests
             [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.Incharge],
         Access.ItemsEditor or Access.DaysApprover => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge],
         Access.IncidentApprover => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge],
+        Access.TransferApprover => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.Incharge],
         Access.PoRequester => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge, MatrixPrincipal.Instructor],
         Access.PoApprover => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge],
         Access.PoReceiver => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge, MatrixPrincipal.Instructor],
