@@ -22,6 +22,8 @@ export LAN_HTTP_PORT="${LAN_HTTP_PORT:-18080}"
 export CERT_CHECK_SECONDS=3
 export GOOGLE_WEB_CLIENT_ID="smoke-web.apps.googleusercontent.com"
 export SMTP_HOST="localhost"
+export CF_ACCESS_TEAM_DOMAIN="https://labsoft-smoke-test.cloudflareaccess.com"
+export CF_ACCESS_AUD="smoke-test-audience"
 HOST="$LABSOFT_HOSTNAME"
 BASE="https://$HOST:$LAN_HTTPS_PORT"
 RESOLVE=(--resolve "$HOST:$LAN_HTTPS_PORT:127.0.0.1")
@@ -79,16 +81,37 @@ code="$(from_network nginx 8080 "GET /desk HTTP/1.1" "Host: $HOST" | status_of)"
 [[ "$code" == "404" ]] || fail "port 8080 should only serve the health probe by default, got $code"
 pass "default stack publishes no host port; LAN listener off"
 
-ready="$(from_network nginx 8081 "GET /health/ready HTTP/1.1" "Host: $HOST")"
-[[ "$(status_of <<<"$ready")" == "200" ]] || fail "/health/ready via tunnel listener: $ready"
+ready="$(from_network localhost 8080 "GET /health/ready HTTP/1.1" "Host: localhost")"
+[[ "$(status_of <<<"$ready")" == "200" ]] || fail "/health/ready on the api: $ready"
 grep -q '"status":"Healthy"' <<<"$ready" || fail "/health/ready not Healthy: $ready"
+live="$(from_network nginx 8081 "GET /health/live HTTP/1.1" "Host: $HOST")"
+[[ "$(status_of <<<"$live")" == "200" ]] || fail "/health/live (Access bypass) via tunnel listener: $live"
 spa="$(from_network nginx 8081 "GET /desk HTTP/1.1" "Host: $HOST")"
 [[ "$(status_of <<<"$spa")" == "200" ]] || fail "SPA via tunnel listener failed"
 for h in content-security-policy strict-transport-security 'x-content-type-options: nosniff' 'x-frame-options: deny'; do
   grep -qi "^$h" <<<"$spa" || fail "tunnel listener header missing: $h"
 done
 grep -q '<div id="root">' <<<"$spa" || fail "tunnel listener did not serve the SPA"
-pass "/health/ready 200 Healthy and SPA with security headers through the tunnel listener"
+pass "/health/ready 200 Healthy; /health/live and SPA with security headers through the tunnel listener"
+
+# Cloudflare Access origin check (T-34): through the tunnel, staff APIs need a valid Access token.
+# (CF_ACCESS_* points at a team that does not exist, so no token can validate.)
+denied() { local r; r="$(from_network nginx 8081 "$@")"; [[ "$(status_of <<<"$r")" == "403" ]] && grep -q 'Cloudflare\|Tunnel\|mobile' <<<"$r"; }
+denied "GET /api/staff HTTP/1.1" "Host: $HOST" || fail "tunnel request without an Access token was not refused"
+denied "GET /api/staff HTTP/1.1" "Host: $HOST" "Cf-Access-Jwt-Assertion: eyJhbGciOiJSUzI1NiJ9.e30.forged" \
+  || fail "tunnel request with a forged Access token was not refused"
+denied "GET /api/labs/00000000-0000-0000-0000-000000000000/items HTTP/1.1" "Host: $HOST" || fail "lab API reachable without Access"
+code="$(from_network nginx 8081 "GET /api/me HTTP/1.1" "Host: $HOST" | status_of)"
+[[ "$code" == "401" ]] || fail "bypassed /api/me should reach the app (401 without a session), got $code"
+# Android path: bypasses Access, but only with a LabSoft mobile token.
+denied "GET /m/api/staff HTTP/1.1" "Host: $HOST" || fail "mobile path without a Bearer token was not refused"
+denied "GET /m/api/staff HTTP/1.1" "Host: $HOST" "Authorization: Bearer forged" || fail "mobile path accepted a forged token"
+code="$(from_network nginx 8081 "POST /m/api/auth/mobile/refresh HTTP/1.1" "Host: $HOST" "Content-Type: application/json" "Content-Length: 0" | status_of)"
+[[ "$code" != "403" && "$code" != "404" ]] || fail "mobile refresh endpoint not reachable through /m/api/ ($code)"
+# Nothing reaches the API around nginx: a direct request from another container is refused.
+code="$({ compose exec -T nginx wget -S -q -O /dev/null http://api:8080/api/me 2>&1 || true; } | grep -o 'HTTP/1.1 [0-9]*' | head -n1 | awk '{print $2}')"
+[[ "$code" == "403" ]] || fail "direct request to the api was not refused (got $code)"
+pass "Access origin check: staff APIs 403 without/forged token; bypass paths reach the app; mobile path needs a mobile token; direct api access refused"
 
 # Tunnel listener: reachable only on the compose network; /hangfire is 404; CF-Connecting-IP is the
 #    client IP there (each distinct value gets its own bucket).
@@ -99,8 +122,8 @@ code="$(from_network nginx 8081 "GET /hangfire HTTP/1.1" "Host: $HOST" | status_
 [[ "$code" == "404" ]] || fail "/hangfire via tunnel returned $code"
 code="$(from_network nginx 8081 "GET /hangfire/jobs HTTP/1.1" "Host: $HOST" | status_of)"
 [[ "$code" == "404" ]] || fail "/hangfire/jobs via tunnel returned $code"
-code="$(from_network nginx 8081 "GET /health/ready HTTP/1.1" "Host: $HOST" "CF-Connecting-IP: 198.51.100.200" | status_of)"
-[[ "$code" == "200" ]] || fail "tunnel listener /health/ready returned $code"
+code="$(from_network nginx 8081 "GET /health/live HTTP/1.1" "Host: $HOST" "CF-Connecting-IP: 198.51.100.200" | status_of)"
+[[ "$code" == "200" ]] || fail "tunnel listener /health/live returned $code"
 for i in $(seq 1 11); do
   from_network nginx 8081 "POST /api/auth/google HTTP/1.1" "Host: $HOST" "CF-Connecting-IP: 192.0.2.$i" \
     "Content-Type: application/json" "Content-Length: 0" | status_of
@@ -134,7 +157,7 @@ keys_before="$(compose exec -T api bash -c 'ls /var/lib/labsoft/keys')"
 compose restart api nginx >/dev/null
 compose up -d --wait --wait-timeout 120 >/dev/null
 [[ "$(compose exec -T api bash -c 'ls /var/lib/labsoft/keys')" == "$keys_before" ]] || fail "key ring changed on restart"
-[[ "$(from_network nginx 8081 "GET /health/ready HTTP/1.1" "Host: $HOST" | status_of)" == "200" ]] \
+[[ "$(from_network localhost 8080 "GET /health/ready HTTP/1.1" "Host: localhost" | status_of)" == "200" ]] \
   || fail "not ready after restart"
 pass "restart keeps the key ring and the stack returns to ready"
 
