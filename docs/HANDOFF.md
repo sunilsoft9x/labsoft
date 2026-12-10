@@ -135,3 +135,10 @@ Agents append an entry here when they cannot finish a task (see AGENTS.md). Newe
 - Files touched (branch name): `docs/OPEN_QUESTIONS.md`, `docs/HANDOFF.md` (`task/T-25`).
 - What I think is wrong: Reactivating an item, rejecting a merge, or implicitly moving stock between locations would each impose an unstated business rule. Questions 24 and 25 ask for the decisions without loosening the uniqueness constraint or losing stock-location information. No implementation or tests were changed; the fast suite and builds were not run, T-25 remains unchecked, and no PR was opened.
 - Resolved: 2026-12-10, Claude. Guide 4.7 "Transfer matching and valuation" adds the inactive-item and merge-location rules (OPEN_QUESTIONS 24, 25). Continue T-25 on this branch; for any further gap, pick the option that loses no data, note it in PROGRESS.md, and carry on.
+
+## T-28: Stocktake reconciliation rules need decisions
+- Date / tool: 2026-12-10 / Copilot
+- What I tried: Pulled latest main, created `task/T-28`, read T-28, Spec 3.2 and 5.3, Guide 3.1, 4.4 and 4.10, and searched the design docs and backend for stocktake and shelf-audit behavior. The docs specify draft counts by item/location, Incharge application, and `StocktakeAdjustment` deltas with a reason, but do not describe the edge cases below.
+- Exact error or failing test output: None; implementation and tests were not started because the required reconciliation behavior is unspecified. A quantity-only count can change serialized item quantities without identifying which `AssetUnit` records to add or change status. The docs also do not specify how to apply a draft if stock moves after the count is recorded but before an Incharge applies it.
+- Files touched (branch name): `docs/HANDOFF.md` (`task/T-28`).
+- What I think is wrong: Choosing an asset-unit reconciliation policy or whether a draft count is based on count-time or apply-time stock would create business rules that affect stock and asset history. Please specify those rules before implementation. No tests or builds were run; T-28 remains unchecked and no PR was opened.
