@@ -80,7 +80,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Outbox table use, `OutboxDispatcher` (SKIP LOCKED, one SMTP connection per batch, backoff), MailKit sender for the Workspace SMTP relay, issue and return receipt templates in IST with the HMAC verification code.
   Done when: rolled-back transactions leave no outbox row; duplicate dedupe keys send once (Mailpit check); SMTP failure backs off and marks Failed after 8 attempts.
 
-- [ ] **T-17 Authorisation matrix test suite** · Tool: Copilot · Depends: T-11 to T-16 · Risk: High
+- [x] **T-17 Authorisation matrix test suite** · Tool: Copilot · Depends: T-11 to T-16 · Risk: High
   `LabSoft.Api.Tests`: every endpoint against SuperAdmin, Department Head (own / other department), Incharge, Instructor, Attendant, foreign-lab staff, Student, anonymous.
   Done when: the suite covers every route registered in the app (test fails if a new route has no entry) and all pass.
 
