@@ -26,7 +26,7 @@ using Testcontainers.PostgreSql;
 
 namespace LabSoft.Api.Tests;
 
-public sealed class AuthenticationTests : IAsyncLifetime
+public sealed partial class AuthenticationTests : IAsyncLifetime
 {
     private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:18.7-bookworm")
         .WithDatabase("labsoft").WithUsername("labsoft_owner").WithPassword("labsoft_test_password").Build();
@@ -34,6 +34,10 @@ public sealed class AuthenticationTests : IAsyncLifetime
     private readonly Guid staffId = Guid.CreateVersion7();
     private readonly Guid headId = Guid.CreateVersion7();
     private readonly Guid observerId = Guid.CreateVersion7();
+    private readonly Guid instructorId = Guid.CreateVersion7();
+    private readonly Guid attendantId = Guid.CreateVersion7();
+    private readonly Guid foreignLabId = Guid.CreateVersion7();
+    private readonly Guid matrixItemId = Guid.CreateVersion7();
     private readonly Guid labId = Guid.CreateVersion7();
     private readonly Guid departmentId = Guid.CreateVersion7();
     private readonly Guid studentId = Guid.CreateVersion7();
@@ -62,9 +66,14 @@ public sealed class AuthenticationTests : IAsyncLifetime
                 new StaffUser { Id = staffId, Email = "staff@chitkara.edu.in", FullName = "Staff" },
                 new StaffUser { Id = headId, Email = "head@chitkara.edu.in", FullName = "Head" },
                 new StaffUser { Id = observerId, Email = "observer@chitkara.edu.in", FullName = "Observer" },
+                new StaffUser { Id = instructorId, Email = "instructor@chitkara.edu.in", FullName = "Instructor" },
+                new StaffUser { Id = attendantId, Email = "attendant@chitkara.edu.in", FullName = "Attendant" },
                 new StaffUser { Id = otherHeadId, Email = "other-head@chitkara.edu.in", FullName = "Other Head" },
                 new StaffUser { Id = adminId, Email = "admin@chitkara.edu.in", FullName = "Admin", IsSuperAdmin = true });
-            db.StaffLabRoles.Add(new StaffLabRole { UserId = staffId, LabId = labId, Role = LabRole.LabIncharge });
+            db.StaffLabRoles.AddRange(
+                new StaffLabRole { UserId = staffId, LabId = labId, Role = LabRole.LabIncharge },
+                new StaffLabRole { UserId = instructorId, LabId = labId, Role = LabRole.LabInstructor },
+                new StaffLabRole { UserId = attendantId, LabId = labId, Role = LabRole.LabAttendant });
             db.StaffDepartmentRoles.Add(new StaffDepartmentRole { UserId = headId, DepartmentId = departmentId, Role = DepartmentRole.DepartmentHead });
             db.StaffDepartmentRoles.Add(new StaffDepartmentRole { UserId = otherHeadId, DepartmentId = otherDepartmentId, Role = DepartmentRole.DepartmentHead });
             db.Courses.Add(new Course { Id = courseId, DepartmentId = otherDepartmentId, CourseCode = "OTHER-1", CourseName = "Other course", Vertical = "Test" });
@@ -169,6 +178,75 @@ public sealed class AuthenticationTests : IAsyncLifetime
         }
         me = await client.GetFromJsonAsync<MeResponse>("/api/me");
         Assert.False(Assert.Single(me!.Labs).InchargeAvailable);
+    }
+
+    [Fact]
+    public async Task AuthorizationMatrix_LabReadsAndStudentPortalMatchEveryPrincipal()
+    {
+        await using (var db = NewOwnerContext())
+        {
+            db.Labs.Add(new Lab
+            {
+                Id = foreignLabId,
+                DepartmentId = otherDepartmentId,
+                Code = "FOREIGN-LAB",
+                ShortCode = "F",
+                Name = "Foreign lab",
+                Location = "Test"
+            });
+            db.StaffLabRoles.Add(new StaffLabRole
+            {
+                UserId = observerId,
+                LabId = foreignLabId,
+                Role = LabRole.LabIncharge
+            });
+            db.Units.Add(new Unit { Code = "pcs", Label = "pieces", AllowsFraction = false });
+            db.Items.Add(new Item
+            {
+                Id = matrixItemId,
+                LabId = labId,
+                Sku = "MATRIX-ITEM",
+                Name = "Authorization matrix item",
+                Category = "Test",
+                Kind = ItemKind.Returnable,
+                Tracking = ItemTracking.Bulk,
+                UnitCode = "pcs",
+                AverageUnitCost = 10m
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var actors = new[]
+        {
+            new MatrixActor("SuperAdmin", "admin@chitkara.edu.in", "matrix-admin", HttpStatusCode.OK),
+            new MatrixActor("DepartmentHeadOwn", "head@chitkara.edu.in", "matrix-head-own", HttpStatusCode.OK),
+            new MatrixActor("DepartmentHeadOther", "other-head@chitkara.edu.in", "matrix-head-other", HttpStatusCode.Forbidden),
+            new MatrixActor("Incharge", "staff@chitkara.edu.in", "matrix-incharge", HttpStatusCode.OK),
+            new MatrixActor("Instructor", "instructor@chitkara.edu.in", "matrix-instructor", HttpStatusCode.OK),
+            new MatrixActor("Attendant", "attendant@chitkara.edu.in", "matrix-attendant", HttpStatusCode.OK),
+            new MatrixActor("ForeignLabStaff", "observer@chitkara.edu.in", "matrix-foreign", HttpStatusCode.Forbidden),
+            new MatrixActor("Student", "student@chitkara.edu.in", "matrix-student", HttpStatusCode.Forbidden)
+        };
+
+        foreach (var actor in actors)
+        {
+            using var client = CreateClient();
+            Assert.Equal(HttpStatusCode.OK, (await Login(client, IssueToken(actor.Email, actor.Subject))).StatusCode);
+
+            var items = await client.GetAsync($"/api/labs/{labId}/items");
+            Assert.Equal(actor.ExpectedLabReadStatus, items.StatusCode);
+
+            var profile = await client.GetAsync("/api/students/me");
+            Assert.Equal(actor.Name == "Student" ? HttpStatusCode.OK : HttpStatusCode.Forbidden, profile.StatusCode);
+
+            var departments = await client.GetAsync("/api/departments");
+            Assert.Equal(actor.Name == "Student" ? HttpStatusCode.Forbidden : HttpStatusCode.OK, departments.StatusCode);
+        }
+
+        using var anonymous = CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"/api/labs/{labId}/items")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/students/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/departments")).StatusCode);
     }
 
     [Fact]
@@ -1173,6 +1251,12 @@ public sealed class AuthenticationTests : IAsyncLifetime
         };
         return new JsonWebTokenHandler().CreateToken(descriptor);
     }
+
+    private sealed record MatrixActor(
+        string Name,
+        string Email,
+        string Subject,
+        HttpStatusCode ExpectedLabReadStatus);
 
     private sealed class TestDiscovery(OpenIdConnectConfiguration configuration) : IConfigurationManager<OpenIdConnectConfiguration>
     {
