@@ -6,6 +6,7 @@ using LabSoft.Domain.Entities;
 using LabSoft.Infrastructure.Ledger;
 using LabSoft.Infrastructure.Notifications;
 using LabSoft.Infrastructure.Persistence;
+using LabSoft.Infrastructure.Reports;
 using LabSoft.Infrastructure.Seeding;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -17,6 +18,29 @@ namespace LabSoft.Integration.Tests;
 
 public sealed class SeedCommandTests
 {
+    [Fact]
+    public async Task SeededStockRegister_MatchesLatestLedgerBalances()
+    {
+        await using var postgres = await StartPostgresAsync();
+        await using var db = CreateDbContext(postgres.GetConnectionString());
+        await db.Database.MigrateAsync();
+        var seed = await RunDevelopmentCommandAsync(postgres.GetConnectionString());
+        Assert.True(seed.ExitCode == 0, seed.Output);
+        var labs = await db.Labs.Select(lab => lab.Id).ToArrayAsync();
+        var report = await new ReportService(db, TimeProvider.System).CreateAsync(
+            "stock-register", new ReportFilters(To: DateTimeOffset.UtcNow.AddMinutes(1)), labs, labs,
+            CancellationToken.None);
+        var entries = await db.StockLedger.AsNoTracking().OrderByDescending(entry => entry.Sequence).ToListAsync();
+        var latest = entries.GroupBy(entry => entry.ItemId).ToDictionary(group => group.Key, group => group.First());
+        Assert.Equal(latest.Count, report.Rows.Count);
+        foreach (var row in report.Rows)
+        {
+            var entry = latest[Assert.IsType<Guid>(row["itemId"])];
+            Assert.Equal(entry.TotalAfter, Assert.IsType<decimal>(row["total"]));
+            Assert.Equal(entry.AvailableAfter, Assert.IsType<decimal>(row["available"]));
+        }
+    }
+
     [Fact]
     public async Task DevelopmentSeed_IsIdempotent_WritesOpeningBalancesAndPreservesConservation()
     {
@@ -226,6 +250,12 @@ public sealed class SeedCommandTests
         var rows = await db.StockLedger.AsNoTracking().OrderBy(entry => entry.Sequence).ToArrayAsync();
         Assert.Null(rows[0].AvgCostAfter);
         Assert.Equal(0m, rows[1].AvgCostAfter);
+        var historical = await new ReportService(db, TimeProvider.System).CreateAsync(
+            "stock-register", new ReportFilters(To: DateTimeOffset.UtcNow.AddDays(-1)),
+            [lab.Id], [lab.Id], CancellationToken.None);
+        var legacy = Assert.Single(historical.Rows);
+        Assert.True(Assert.IsType<bool>(legacy["costEstimated"]));
+        Assert.Equal(0m, Assert.IsType<decimal>(legacy["avgCost"]));
     }
 
     [Fact]

@@ -34,6 +34,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Stocktake> Stocktakes => Set<Stocktake>();
     public DbSet<StocktakeLine> StocktakeLines => Set<StocktakeLine>();
     public DbSet<StockLedgerEntry> StockLedger => Set<StockLedgerEntry>();
+    public DbSet<ReportExportJob> ReportExportJobs => Set<ReportExportJob>();
     public DbSet<AdminAuditLogEntry> AdminAuditLog => Set<AdminAuditLogEntry>();
     public DbSet<NotificationOutboxMessage> NotificationOutbox => Set<NotificationOutboxMessage>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
@@ -500,6 +501,17 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     private static void ConfigureAuditAndSessions(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<ReportExportJob>(e =>
+        {
+            e.ToTable("report_export_jobs", t => t.HasCheckConstraint(
+                "ck_report_export_jobs_status", "status IN ('Pending','Completed','Failed')"));
+            e.HasKey(x => x.Id);
+            ConfigureId(e, x => x.Id);
+            e.Property(x => x.FiltersJson).HasColumnType("jsonb");
+            e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+            ConfigureNoAction<ReportExportJob, StaffUser, Guid>(e, x => x.OwnerId);
+        });
+
         modelBuilder.Entity<StockLedgerEntry>(e =>
         {
             e.ToTable("stock_ledger", t => t.HasCheckConstraint(

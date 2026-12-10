@@ -38,6 +38,7 @@ public sealed class DomainSchemaTests
             ["notification_outbox"] = ["id", "dedupe_key", "template", "to_addr", "cc_addrs", "payload", "status", "attempts", "next_attempt_at", "sent_at", "last_error", "created_at"],
             ["purchase_order_lines"] = ["id", "po_id", "item_id", "qty_ordered", "qty_received", "unit_cost"],
             ["purchase_orders"] = ["id", "lab_id", "po_number", "vendor_name", "status", "requested_by", "approved_by", "approved_at", "invoice_number", "invoice_date", "notes", "created_at"],
+            ["report_export_jobs"] = ["id", "owner_id", "report_type", "format", "filters_json", "lab_ids", "cost_lab_ids", "status", "created_at", "completed_at", "file_contents"],
             ["refresh_tokens"] = ["id", "user_id", "family_id", "token_hash", "expires_at", "used_at", "revoked_at", "device_label", "created_at"],
             ["staff_department_roles"] = ["user_id", "department_id", "role"],
             ["staff_lab_roles"] = ["user_id", "lab_id", "role", "absent_until"],
@@ -70,6 +71,7 @@ public sealed class DomainSchemaTests
         "ck_labs_status", "ck_notification_outbox_status",
         "ck_purchase_order_lines_qty_ordered", "ck_purchase_order_lines_qty_received",
         "ck_purchase_order_lines_unit_cost", "ck_purchase_orders_approver", "ck_purchase_orders_status",
+        "ck_report_export_jobs_status",
         "ck_serialised", "ck_staff_department_roles_role", "ck_staff_lab_roles_role",
         "ck_staff_permission_overrides_effect", "ck_staff_users_email",
         "ck_stocktake_lines_counted_qty", "ck_stocktakes_status",
@@ -189,10 +191,10 @@ public sealed class DomainSchemaTests
         Assert.All(EnumColumns, column => Assert.Equal("text", specialColumnTypes[column]));
 
         var idTypes = await ReadIdTypes(postgres.GetConnectionString());
-        Assert.Equal(20, idTypes.Length);
+        Assert.Equal(21, idTypes.Length);
         Assert.All(idTypes, type => Assert.Equal("uuid", type));
         var idDefaults = await ReadIdDefaults(postgres.GetConnectionString());
-        Assert.Equal(20, idDefaults.Length);
+        Assert.Equal(21, idDefaults.Length);
         Assert.All(idDefaults, value => Assert.Contains("uuidv7()", value, StringComparison.Ordinal));
 
         var identityColumns = await ReadIdentityColumns(postgres.GetConnectionString());

@@ -2,6 +2,7 @@ using Hangfire;
 using Hangfire.Common;
 using Hangfire.Storage;
 using LabSoft.Infrastructure.Notifications;
+using LabSoft.Infrastructure.Reports;
 
 namespace LabSoft.WebApi;
 
@@ -12,23 +13,28 @@ public sealed class OutboxScheduler(
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(configuration["Smtp:Host"]))
+        if (string.IsNullOrWhiteSpace(configuration.GetConnectionString("Db")))
         {
-            logger.LogWarning("Outbox scheduler is disabled because Smtp:Host is not configured.");
+            logger.LogWarning("Background job server is disabled.");
             return Task.CompletedTask;
         }
 
-        using (var scope = services.CreateScope())
+        var mailEnabled = !string.IsNullOrWhiteSpace(configuration["Smtp:Host"]);
+        if (mailEnabled)
         {
+            using var scope = services.CreateScope();
             _ = scope.ServiceProvider.GetRequiredService<ReceiptRenderer>();
             _ = scope.ServiceProvider.GetRequiredService<IMailSender>();
         }
         var storage = services.GetRequiredService<JobStorage>();
         var manager = new RecurringJobManager(storage);
         var ist = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
-        manager.AddOrUpdate("outbox", Job.FromExpression<OutboxDispatcher>(
-            job => job.RunAsync(CancellationToken.None)), "* * * * *",
-            new RecurringJobOptions { TimeZone = ist });
+        if (mailEnabled)
+            manager.AddOrUpdate("outbox", Job.FromExpression<OutboxDispatcher>(
+                job => job.RunAsync(CancellationToken.None)), "* * * * *",
+                new RecurringJobOptions { TimeZone = ist });
+        else
+            manager.RemoveIfExists("outbox");
         manager.AddOrUpdate("hourly-reminders", Job.FromExpression<ReminderJobs>(
             job => job.HourlyAsync(CancellationToken.None)), "*/5 * * * *",
             new RecurringJobOptions { TimeZone = ist });
@@ -40,6 +46,9 @@ public sealed class OutboxScheduler(
             new RecurringJobOptions { TimeZone = ist });
         manager.AddOrUpdate("integrity", Job.FromExpression<IntegrityJob>(
             job => job.RunAsync(CancellationToken.None)), "0 2 * * *",
+            new RecurringJobOptions { TimeZone = ist });
+        manager.AddOrUpdate("report-export-cleanup", Job.FromExpression<ReportExportWorker>(
+            job => job.DeleteExpiredAsync(CancellationToken.None)), "0 3 * * *",
             new RecurringJobOptions { TimeZone = ist });
         server = new BackgroundJobServer(new BackgroundJobServerOptions
         {

@@ -348,6 +348,21 @@ public sealed class StockLedgerEntry
     public byte[] RowHash { get; set; } = [];
 }
 
+public sealed class ReportExportJob
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public Guid OwnerId { get; set; }
+    public string ReportType { get; set; } = string.Empty;
+    public string Format { get; set; } = string.Empty;
+    public string FiltersJson { get; set; } = string.Empty;
+    public Guid[] LabIds { get; set; } = [];
+    public Guid[] CostLabIds { get; set; } = [];
+    public string Status { get; set; } = "Pending";
+    public DateTime CreatedAt { get; set; }
+    public DateTime? CompletedAt { get; set; }
+    public byte[]? FileContents { get; set; }
+}
+
 public sealed class AdminAuditLogEntry
 {
     public long Sequence { get; set; }

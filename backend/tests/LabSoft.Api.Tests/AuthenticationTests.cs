@@ -7,6 +7,7 @@ using LabSoft.Domain;
 using LabSoft.Domain.Entities;
 using LabSoft.Infrastructure.Persistence;
 using LabSoft.Infrastructure.Ledger;
+using LabSoft.Infrastructure.Reports;
 using LabSoft.WebApi.Authentication;
 using LabSoft.WebApi.Organization;
 using LabSoft.WebApi.Students;
@@ -120,10 +121,13 @@ public sealed partial class AuthenticationTests : IAsyncLifetime
             }));
             builder.ConfigureServices(services =>
             {
+                services.Remove(services.Single(descriptor => descriptor.ImplementationType == typeof(LabSoft.WebApi.OutboxScheduler)));
                 services.RemoveAll<IConfigurationManager<OpenIdConnectConfiguration>>();
                 services.AddSingleton<IConfigurationManager<OpenIdConnectConfiguration>>(new TestDiscovery(configuration));
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton<TimeProvider>(new FixedIssueClock());
+                services.RemoveAll<IReportExportQueue>();
+                services.AddSingleton<IReportExportQueue, TestReportExportQueue>();
             });
         });
     }
