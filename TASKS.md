@@ -144,7 +144,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Guide 4.12. Enable `pg_trgm`; trigram GIN indexes on `students.full_name`, `items.name` and `items.sku`; item list search becomes case-insensitive; new `GET /api/students/search?q=` for staff.
   Done when: item search matches regardless of case and treats `%` and `_` literally; student search returns at most 20 active students and needs 3+ characters; with `SET enable_seqscan = off` in a PostgreSQL 18 test, `EXPLAIN` for both searches shows the trigram index; the new route is in both authorization matrix tests.
 
-- [ ] **T-31 Governance screens** · Tool: Antigravity · Depends: T-22 to T-30, T-30a, T-18
+- [x] **T-31 Governance screens** · Tool: Antigravity · Depends: T-22 to T-30, T-30a, T-18
   `/approvals`, `/purchase-orders`, `/stocktake`, `/reports`, `/settings/lab`, `/admin` (departments, labs, staff, backup status), `/department` dashboard.
   Done when: Playwright tests cover one happy path per screen.
 
