@@ -619,7 +619,53 @@ describe('Governance screens unit tests', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Registry & Backup Status' }));
     expect(await screen.findByText('Student Registry Import Status')).toBeDefined();
-    expect(screen.getByText('Google Drive (gdrive)')).toBeDefined();
+    expect(screen.getByText('Backup status is available to SuperAdmins only.')).toBeDefined();
+    expect(screen.queryByText('gdrive')).toBeNull();
+  });
+
+  it('AdminPage shows the latest successful backup report to SuperAdmin', async () => {
+    const adminMe = {
+      id: 'admin-1',
+      kind: 'staff',
+      email: 'seed.superadmin@chitkara.edu.in',
+      name: 'SuperAdmin',
+      isSuperAdmin: true,
+      labs: [],
+    };
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/me') return jsonResponse(adminMe);
+      if (url.startsWith('/api/departments?')) return jsonResponse([]);
+      if (url === '/api/staff') return jsonResponse([]);
+      if (url === '/api/admin/registry-status') {
+        return jsonResponse({ totalStudents: 0, activeStudents: 0, inactiveStudents: 0, lastSyncedAt: null });
+      }
+      if (url === '/api/admin/backup-status') {
+        return jsonResponse([
+          {
+            destination: 'gdrive',
+            lastAttemptOk: true,
+            lastAttemptSizeBytes: 1200,
+            lastAttemptError: null,
+            lastAttemptAt: '2026-12-10T01:00:00Z',
+            lastSuccessFileName: 'labsoft_20261210_010000.dump.age',
+            lastSuccessSizeBytes: 1200,
+            lastSuccessAt: '2026-12-10T01:00:00Z',
+          },
+        ]);
+      }
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderAt('/admin');
+    await screen.findByRole('heading', { name: 'Administration' });
+    fireEvent.click(screen.getByRole('button', { name: 'Registry & Backup Status' }));
+
+    expect(await screen.findByText('gdrive')).toBeDefined();
+    expect(await screen.findByText('Last upload verified')).toBeDefined();
+    expect(screen.getByText(/labsoft_20261210_010000\.dump\.age/)).toBeDefined();
   });
 
   it('DepartmentDashboardPage displays alerts, overdue loans, and fallback approvals when Incharge is absent', async () => {

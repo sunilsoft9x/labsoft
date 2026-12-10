@@ -139,6 +139,62 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LabSoft.Domain.Entities.BackupDestinationStatus", b =>
+                {
+                    b.Property<string>("Destination")
+                        .HasMaxLength(63)
+                        .HasColumnType("character varying(63)")
+                        .HasColumnName("destination");
+
+                    b.Property<DateTime>("LastAttemptAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_attempt_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("LastAttemptError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("last_attempt_error");
+
+                    b.Property<bool>("LastAttemptOk")
+                        .HasColumnType("boolean")
+                        .HasColumnName("last_attempt_ok");
+
+                    b.Property<long>("LastAttemptSizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("last_attempt_size_bytes");
+
+                    b.Property<DateTime?>("LastSuccessAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_success_at");
+
+                    b.Property<string>("LastSuccessFileName")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("last_success_file_name");
+
+                    b.Property<long?>("LastSuccessSizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("last_success_size_bytes");
+
+                    b.HasKey("Destination")
+                        .HasName("pk_backup_destination_status");
+
+                    b.ToTable("backup_destination_status", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_backup_destination_status_attempt_size", "last_attempt_size_bytes >= 0");
+
+                            t.HasCheckConstraint("ck_backup_destination_status_destination", "destination ~ '^[a-z0-9][a-z0-9_-]{0,62}$'");
+
+                            t.HasCheckConstraint("ck_backup_destination_status_error", "last_attempt_ok OR last_attempt_error IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_backup_destination_status_success_fields", "(last_success_at IS NULL) = (last_success_file_name IS NULL AND last_success_size_bytes IS NULL)");
+
+                            t.HasCheckConstraint("ck_backup_destination_status_success_size", "last_success_size_bytes IS NULL OR last_success_size_bytes >= 0");
+                        });
+                });
+
             modelBuilder.Entity("LabSoft.Domain.Entities.Course", b =>
                 {
                     b.Property<Guid>("Id")

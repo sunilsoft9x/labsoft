@@ -6,6 +6,7 @@ public sealed class CsrfMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(HttpContext context, IAntiforgery antiforgery)
     {
+        // This machine endpoint validates its own backup-host token; browser cookies cannot authorize it.
         if (!HttpMethods.IsGet(context.Request.Method) &&
             !HttpMethods.IsHead(context.Request.Method) &&
             !HttpMethods.IsOptions(context.Request.Method) &&
@@ -13,6 +14,7 @@ public sealed class CsrfMiddleware(RequestDelegate next)
             !context.Request.Path.Equals("/api/auth/google") &&
             !context.Request.Path.Equals("/api/auth/mobile/google") &&
             !context.Request.Path.Equals("/api/auth/mobile/refresh") &&
+            !context.Request.Path.Equals("/api/admin/backup-status") &&
             !UsesBearerToken(context))
         {
             try

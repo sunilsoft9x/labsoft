@@ -40,6 +40,7 @@ X-CSRF-TOKEN: <request-token>
 @assetTag = DSO-TEK-0007
 @locationCode = IOT01-ALM01-SHF02-BOX04
 @csrf = <request-token>
+@backupHostToken = <backup host token from Docker secret>
 @studentId = 00000000-0000-0000-0000-000000000007
 @issueId = 00000000-0000-0000-0000-000000000008
 @issueLineId = 00000000-0000-0000-0000-000000000009
@@ -158,6 +159,16 @@ Content-Type: application/json
 
 ### List departments
 GET {{baseUrl}}/api/departments
+
+### Record an encrypted backup upload result (backup service only)
+POST {{baseUrl}}/api/admin/backup-status
+Authorization: Bearer {{backupHostToken}}
+Content-Type: application/json
+
+{ "destination": "gdrive", "ok": true, "sizeBytes": 123456, "fileName": "labsoft_20261210_010000.dump.age" }
+
+### List backup status (SuperAdmin session)
+GET {{baseUrl}}/api/admin/backup-status
 
 ### Get a department
 GET {{baseUrl}}/api/departments/{{departmentId}}

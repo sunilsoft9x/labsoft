@@ -591,6 +591,17 @@ export interface StudentRegistryStatus {
   lastSyncedAt: string | null;
 }
 
+export interface BackupDestinationStatus {
+  destination: string;
+  lastAttemptOk: boolean;
+  lastAttemptSizeBytes: number;
+  lastAttemptError: string | null;
+  lastAttemptAt: string;
+  lastSuccessFileName: string | null;
+  lastSuccessSizeBytes: number | null;
+  lastSuccessAt: string | null;
+}
+
 export interface LabMergeResult {
   sourceLabId: string;
   targetLabId: string;

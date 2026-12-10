@@ -10,6 +10,7 @@ import {
   createStaffUser,
   deactivateCourse,
   deleteLabCourseMapping,
+  getBackupDestinationStatuses,
   getStudentRegistryStatus,
   listDepartmentCourses,
   listDepartmentLabs,
@@ -151,6 +152,12 @@ export function AdminPage() {
     queryKey: ['admin-registry-status'],
     queryFn: getStudentRegistryStatus,
     enabled: tab === 'status',
+  });
+
+  const backupStatusQuery = useQuery({
+    queryKey: ['admin-backup-status'],
+    queryFn: getBackupDestinationStatuses,
+    enabled: isSuperAdmin && tab === 'status',
   });
 
   const invalidateOrg = async () => {
@@ -1275,22 +1282,55 @@ export function AdminPage() {
             )}
           </div>
 
-          <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-3">
-            <h2 className="text-lg font-semibold text-slate-900">Backup Status per Destination</h2>
-            <p className="text-xs text-slate-500">
-              Encrypted off-host backups report status from the host backup cron (configured in T-35).
-            </p>
-            <ul className="divide-y divide-slate-100 text-sm">
-              {['Google Drive (gdrive)', 'OneDrive (onedrive)', 'Campus NAS (nas)'].map((dest) => (
-                <li key={dest} className="py-2.5 flex items-center justify-between">
-                  <span className="font-medium text-slate-800">{dest}</span>
-                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-600">
-                    Awaiting first report
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
+          {isSuperAdmin ? (
+            <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-3">
+              <h2 className="text-lg font-semibold text-slate-900">Backup Status per Destination</h2>
+              <p className="text-xs text-slate-500">
+                Encrypted off-host backups report each upload result to LabSoft.
+              </p>
+              {backupStatusQuery.isLoading ? (
+                <p className="text-sm text-slate-500">Loading backup status...</p>
+              ) : backupStatusQuery.isError ? (
+                <p className="text-sm text-red-700" role="alert">
+                  Could not load backup status: {getErr(backupStatusQuery.error, 'Request failed.')}
+                </p>
+              ) : backupStatusQuery.data?.length ? (
+                <ul className="divide-y divide-slate-100 text-sm">
+                  {backupStatusQuery.data.map((status) => (
+                    <li key={status.destination} className="py-2.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="font-medium text-slate-800">{status.destination}</span>
+                        <span className={`rounded-full px-2.5 py-0.5 text-xs ${
+                          status.lastAttemptOk
+                            ? 'bg-green-100 text-green-800'
+                            : 'bg-red-100 text-red-800'
+                        }`}>
+                          {status.lastAttemptOk ? 'Last upload verified' : 'Last upload failed'}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-500">
+                          Last attempt: {formatIstDateTime(status.lastAttemptAt)}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500">
+                        Last success: {formatIstDateTime(status.lastSuccessAt)}
+                        {status.lastSuccessFileName ? ` · ${status.lastSuccessFileName}` : ''}
+                      </p>
+                      {status.lastAttemptError && (
+                        <p className="mt-1 text-xs text-red-700">{status.lastAttemptError}</p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-slate-500">Awaiting first backup report.</p>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-xl bg-white border border-slate-200 p-5">
+              <h2 className="text-lg font-semibold text-slate-900">Backup Status</h2>
+              <p className="mt-2 text-sm text-slate-500">Backup status is available to SuperAdmins only.</p>
+            </div>
+          )}
         </div>
       )}
     </section>
