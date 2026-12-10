@@ -5,12 +5,14 @@ using LabSoft.Infrastructure.Registry;
 using LabSoft.Infrastructure.Seeding;
 using LabSoft.Infrastructure.Ledger;
 using LabSoft.Infrastructure.Stock;
+using LabSoft.Infrastructure.Notifications;
 using LabSoft.WebApi.Authorization;
 using LabSoft.WebApi.Inventory;
 using LabSoft.WebApi.Authentication;
 using LabSoft.WebApi.Middleware;
 using LabSoft.WebApi.Organization;
 using LabSoft.WebApi.Students;
+using LabSoft.WebApi;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
@@ -18,6 +20,9 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Hangfire;
+using Hangfire.PostgreSql;
+using Hangfire.PostgreSql.Factories;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddOpenApi();
@@ -71,6 +76,28 @@ static string RequireConnectionString(IServiceProvider services) =>
         builder.Services.AddScoped<TxRunner>();
         builder.Services.AddScoped<LedgerWriter>();
         builder.Services.AddScoped<StockService>();
+        builder.Services.AddScoped<OutboxDispatcher>();
+        builder.Services.AddScoped<IMailSender>(sp =>
+        {
+            var configuration = sp.GetRequiredService<IConfiguration>();
+            return new MailSender(configuration["Smtp:Host"] ?? throw new InvalidOperationException("Smtp:Host is required."),
+                configuration.GetValue("Smtp:Port", 587), configuration.GetValue("Smtp:UseStartTls", true));
+        });
+        builder.Services.AddScoped(sp =>
+        {
+            var configuration = sp.GetRequiredService<IConfiguration>();
+            var key = configuration["Receipt:HmacKey"] ??
+                File.ReadAllText(configuration["Receipt:HmacKeyFile"] ?? "/run/secrets/receipt_hmac_key").Trim();
+            var hmacKey = Convert.FromBase64String(key);
+            if (hmacKey.Length == 0) throw new InvalidOperationException("Receipt HMAC key is required.");
+            return new ReceiptRenderer(sp.GetRequiredService<AppDbContext>(),
+                configuration["Smtp:From"] ?? throw new InvalidOperationException("Smtp:From is required."), hmacKey);
+        });
+        builder.Services.AddHangfire((sp, configuration) =>
+            configuration.UsePostgreSqlStorage(
+                options => options.UseNpgsqlConnection(RequireConnectionString(sp)),
+                new PostgreSqlStorageOptions { PrepareSchemaIfNecessary = false }));
+        builder.Services.AddHostedService<OutboxScheduler>();
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<IMeService, MeService>();
         builder.Services.AddHttpContextAccessor();
@@ -169,6 +196,14 @@ if (migrate)
     await using var scope = app.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await db.Database.MigrateAsync();
+    var storageOptions = new PostgreSqlStorageOptions { PrepareSchemaIfNecessary = true };
+    _ = new PostgreSqlStorage(
+        new NpgsqlConnectionFactory(RequireConnectionString(scope.ServiceProvider), storageOptions), storageOptions);
+    await db.Database.ExecuteSqlRawAsync("""
+        GRANT USAGE ON SCHEMA hangfire TO labsoft_app;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA hangfire TO labsoft_app;
+        GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA hangfire TO labsoft_app;
+        """);
     return;
 }
 

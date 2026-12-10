@@ -4,6 +4,7 @@ using LabSoft.Application.Authorization;
 using LabSoft.Domain;
 using LabSoft.Domain.Entities;
 using LabSoft.Infrastructure.Ledger;
+using LabSoft.Infrastructure.Notifications;
 using LabSoft.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -131,11 +132,8 @@ public sealed class StockService(
         if (!student.NotifyPrefs.RootElement.TryGetProperty("receipts", out var preference) ||
             preference.ValueKind != JsonValueKind.False)
         {
-            db.NotificationOutbox.Add(new NotificationOutboxMessage
-            {
-                DedupeKey = $"issue-receipt:{issue.Id}", Template = "IssueReceipt",
-                ToAddress = student.Email, Payload = JsonSerializer.SerializeToDocument(new { issueId = issue.Id })
-            });
+            await new Outbox(db).EnqueueAsync($"issue-receipt:{issue.Id}", "IssueReceipt",
+                student.Email, issue.Id, cancellationToken);
         }
         await db.SaveChangesAsync(cancellationToken);
         return new IssueResult(issue.Id, issue.ReferenceNumber, issue.DueAt!.Value);
@@ -226,11 +224,8 @@ public sealed class StockService(
             if (!student.NotifyPrefs.RootElement.TryGetProperty("receipts", out var preference) ||
                 preference.ValueKind != JsonValueKind.False)
             {
-                db.NotificationOutbox.Add(new NotificationOutboxMessage
-                {
-                    DedupeKey = $"return-receipt:{issue.Id}", Template = "ReturnReceipt",
-                    ToAddress = student.Email, Payload = JsonSerializer.SerializeToDocument(new { issueId = issue.Id })
-                });
+                await new Outbox(db).EnqueueAsync($"return-receipt:{issue.Id}", "ReturnReceipt",
+                    student.Email, issue.Id, cancellationToken);
             }
         }
         await db.SaveChangesAsync(cancellationToken);

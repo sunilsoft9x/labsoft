@@ -6,16 +6,28 @@ Every external package and tool used by LabSoft must use an approved open-source
 
 | Package | Version | Licence | Purpose |
 | --- | --- | --- | --- |
+| `BouncyCastle.Cryptography` | `2.7.0` | MIT | Cryptography used by MimeKit |
+| `Dapper` | `2.0.123` | Apache-2.0 | PostgreSQL access used by Hangfire.PostgreSql |
+| `Dapper.AOT` | `1.0.48` | Apache-2.0 | Dapper support used by Hangfire.PostgreSql |
 | `EFCore.NamingConventions` | `10.0.1` | MIT | PostgreSQL snake_case naming conventions for EF Core |
 | `FsCheck` | `3.3.2` | BSD-3-Clause | Property-based test engine (transitive dependency of `FsCheck.Xunit`) |
 | `FsCheck.Xunit` | `3.3.2` | BSD-3-Clause | Property-based domain tests using FsCheck |
 | `FSharp.Core` | `5.0.2` | MIT | F# runtime library (transitive dependency of FsCheck) |
+| `Hangfire.AspNetCore` | `1.8.25` | LGPL-3.0-or-later | ASP.NET Core job integration, used unmodified as a library |
+| `Hangfire.Core` | `1.8.25` | LGPL-3.0-or-later | Background job engine, used unmodified as a library |
+| `Hangfire.NetCore` | `1.8.25` | LGPL-3.0-or-later | .NET job integration, used unmodified as a library |
+| `Hangfire.PostgreSql` | `1.21.1` | LGPL-3.0 | PostgreSQL job storage, used unmodified as a library |
+| `MailKit` | `4.18.2` | MIT | SMTP relay client |
 | `Microsoft.AspNetCore.OpenApi` | `10.0.14` | MIT | Built-in ASP.NET Core OpenAPI document generation |
 | `Microsoft.AspNetCore.Mvc.Testing` | `10.0.14` | MIT | In-process `WebApplicationFactory` host for API tests |
+| `Microsoft.Bcl.Cryptography` | `10.0.2` | MIT | Cryptography compatibility support |
 | `Microsoft.EntityFrameworkCore.Design` | `10.0.15` | MIT | EF Core migration design-time support |
 | `Microsoft.IdentityModel.Protocols.OpenIdConnect` | `8.19.2` | MIT | Google OpenID Connect discovery and ID-token validation |
 | `Microsoft.NET.Test.Sdk` | `17.14.1` | MIT | .NET test platform runner host |
+| `MimeKit` | `4.18.2` | MIT | MIME message construction for MailKit |
+| `Newtonsoft.Json` | `13.0.4` | MIT | JSON serialization used by Hangfire; pinned to avoid vulnerable older versions |
 | `Npgsql.EntityFrameworkCore.PostgreSQL` | `10.0.4` | PostgreSQL | Entity Framework Core provider for PostgreSQL |
+| `System.Security.Cryptography.Pkcs` | `10.0.13` | MIT | PKCS support used by MimeKit |
 | `Testcontainers.PostgreSql` | `4.17.0` | MIT | PostgreSQL 18 containers for integration tests |
 | `xunit` | `2.9.3` | Apache-2.0 | Unit, integration, and API test framework |
 | `xunit.runner.visualstudio` | `3.1.4` | Apache-2.0 | xUnit VSTest adapter for `dotnet test` |

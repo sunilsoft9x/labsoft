@@ -25,3 +25,4 @@
 | 2026-12-10 | T-14 | Copilot | Added hourly basket issuing, audited per-student item limits, PostgreSQL concurrency and API tests; full fast suite passed |
 | 2026-12-10 | T-15 | Copilot + Claude | Added line return and single consumable settlement with issue/item/line locks, overdue-hold clearing, return receipts, and PostgreSQL concurrency and API tests; Claude fixed the idempotent-replay assertion (jsonb compares as JSON) |
 | 2026-12-10 | T-21 | Antigravity | Added /items catalogue with ledger/assets drawer (preserving unseen fields like maxQtyPerStudent on edit), /storage tree, /student portal with IST countdowns, student RLS isolation for issues, Vitest 5.1.2 upgrade, and Playwright + PostgreSQL 18 tests |
+| 2026-12-10 | T-16 | Copilot | Added transactional at-least-once outbox, SMTP receipts and Hangfire scheduling; verified PostgreSQL 18, Mailpit, retries and the full fast suite |
