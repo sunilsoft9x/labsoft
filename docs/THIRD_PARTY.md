@@ -20,7 +20,7 @@ Every external package and tool used by LabSoft must use an approved open-source
 | `MailKit` | `4.18.2` | MIT | SMTP relay client |
 | `Microsoft.AspNetCore.OpenApi` | `10.0.14` | MIT | Built-in ASP.NET Core OpenAPI document generation |
 | `Microsoft.AspNetCore.Mvc.Testing` | `10.0.14` | MIT | In-process `WebApplicationFactory` host for API tests |
-| `Microsoft.Bcl.Cryptography` | `10.0.2` | MIT | Cryptography compatibility support |
+| `Microsoft.Bcl.Cryptography` | `10.0.16` | MIT | Cryptography compatibility support |
 | `Microsoft.EntityFrameworkCore.Design` | `10.0.15` | MIT | EF Core migration design-time support |
 | `Microsoft.IdentityModel.Protocols.OpenIdConnect` | `8.19.2` | MIT | Google OpenID Connect discovery and ID-token validation |
 | `Microsoft.NET.Test.Sdk` | `17.14.1` | MIT | .NET test platform runner host |

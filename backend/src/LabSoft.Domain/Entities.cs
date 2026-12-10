@@ -337,6 +337,7 @@ public sealed class StockLedgerEntry
     public decimal DeltaAvailable { get; set; }
     public decimal TotalAfter { get; set; }
     public decimal AvailableAfter { get; set; }
+    public decimal? AvgCostAfter { get; set; }
     public string ReferenceType { get; set; } = string.Empty;
     public Guid ReferenceId { get; set; }
     public Guid? ActorId { get; set; }

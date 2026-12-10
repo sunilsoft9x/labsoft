@@ -43,7 +43,7 @@ public sealed class DomainSchemaTests
             ["staff_lab_roles"] = ["user_id", "lab_id", "role", "absent_until"],
             ["staff_permission_overrides"] = ["user_id", "lab_id", "permission", "effect", "set_by", "set_at"],
             ["staff_users"] = ["id", "email", "google_sub", "full_name", "is_super_admin", "is_active", "created_at", "updated_at"],
-            ["stock_ledger"] = ["seq", "lab_id", "department_id", "item_id", "asset_unit_id", "action", "delta_total", "delta_available", "total_after", "available_after", "ref_type", "ref_id", "actor_id", "client_ip", "notes", "created_at", "prev_hash", "row_hash"],
+            ["stock_ledger"] = ["seq", "lab_id", "department_id", "item_id", "asset_unit_id", "action", "delta_total", "delta_available", "total_after", "available_after", "avg_cost_after", "ref_type", "ref_id", "actor_id", "client_ip", "notes", "created_at", "prev_hash", "row_hash"],
             ["stocktake_lines"] = ["stocktake_id", "item_id", "counted_qty", "expected_available", "snapshot_sequence", "counted_asset_unit_ids", "expected_asset_unit_ids"],
             ["stocktakes"] = ["id", "lab_id", "location_id", "status", "counted_by", "counted_at", "applied_by", "applied_at", "reason", "notes"],
             ["storage_locations"] = ["id", "lab_id", "level", "parent_id", "code", "description", "is_active"],
@@ -171,7 +171,8 @@ public sealed class DomainSchemaTests
                 "asset_units.acquisition_cost|14|2",
                 "departments.writeoff_escalation_value|14|2",
                 "items.avg_unit_cost|14|4",
-                "purchase_order_lines.unit_cost|14|4"
+                "purchase_order_lines.unit_cost|14|4",
+                "stock_ledger.avg_cost_after|14|4"
             }.Order(),
             moneyPrecisions.Order());
 
@@ -304,7 +305,7 @@ public sealed class DomainSchemaTests
             SELECT table_name, column_name, numeric_precision, numeric_scale
             FROM information_schema.columns
             WHERE table_schema = 'public'
-              AND column_name IN ('writeoff_escalation_value', 'acquisition_cost', 'avg_unit_cost', 'unit_cost')
+              AND column_name IN ('writeoff_escalation_value', 'acquisition_cost', 'avg_unit_cost', 'unit_cost', 'avg_cost_after')
             ORDER BY table_name, column_name
             """,
             reader => $"{reader.GetString(0)}.{reader.GetString(1)}|{reader.GetInt32(2)}|{reader.GetInt32(3)}");

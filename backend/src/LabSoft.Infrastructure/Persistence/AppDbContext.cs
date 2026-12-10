@@ -512,6 +512,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.DeltaAvailable).HasPrecision(12, 3);
             e.Property(x => x.TotalAfter).HasPrecision(12, 3);
             e.Property(x => x.AvailableAfter).HasPrecision(12, 3);
+            e.Property(x => x.AvgCostAfter).HasPrecision(14, 4);
             e.Property(x => x.ReferenceType).HasColumnName("ref_type");
             e.Property(x => x.ReferenceId).HasColumnName("ref_id");
             e.Property(x => x.PreviousHash).HasColumnName("prev_hash").IsRequired();

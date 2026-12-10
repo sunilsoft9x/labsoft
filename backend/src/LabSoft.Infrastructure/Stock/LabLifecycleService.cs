@@ -155,20 +155,18 @@ public sealed class LabLifecycleService(
             i => i.LabId == target.Id && i.Sku == item.Sku, ct);
         var oldQuantity = existing?.TotalQty ?? 0;
         var oldAverage = existing?.AverageUnitCost ?? item.AverageUnitCost;
-        foreach (var id in assetIds)
-            await TransferItemAsync(source, target, item.Id, 1, id, reason, merge, ip, ct);
-        if (assetIds.Length > 0)
+        for (var index = 0; index < assetIds.Length; index++)
         {
-            var destination = await db.Items.SingleAsync(i => i.LabId == target.Id && i.Sku == item.Sku, ct);
-            destination.AverageUnitCost = decimal.Round(
-                (oldQuantity * oldAverage + assetIds.Length * item.AverageUnitCost) /
-                (oldQuantity + assetIds.Length), 4, MidpointRounding.AwayFromZero);
-            await db.SaveChangesAsync(ct);
+            var transferred = index + 1;
+            var average = decimal.Round(
+                (oldQuantity * oldAverage + transferred * item.AverageUnitCost) /
+                (oldQuantity + transferred), 4, MidpointRounding.AwayFromZero);
+            await TransferItemAsync(source, target, item.Id, 1, assetIds[index], reason, merge, ip, ct, average);
         }
     }
 
     private async Task<Guid> TransferItemAsync(Lab source, Lab target, Guid itemId, decimal quantity, Guid? assetId,
-        string reason, bool merge, IPAddress? ip, CancellationToken ct)
+        string reason, bool merge, IPAddress? ip, CancellationToken ct, decimal? destinationAverage = null)
     {
         var sourceItem = await db.Items.AsNoTracking().SingleOrDefaultAsync(i => i.Id == itemId && i.LabId == source.Id, ct)
             ?? throw Error("item_not_found", "Source item not found.");
@@ -214,7 +212,8 @@ public sealed class LabLifecycleService(
         };
         db.LabTransfers.Add(transfer);
         var cost = from.AverageUnitCost;
-        to.AverageUnitCost = decimal.Round((to.TotalQty * to.AverageUnitCost + quantity * cost) /
+        to.AverageUnitCost = destinationAverage ?? decimal.Round(
+            (to.TotalQty * to.AverageUnitCost + quantity * cost) /
             (to.TotalQty + quantity), 4, MidpointRounding.AwayFromZero);
         var notes = FormattableString.Invariant($"Transfer {transfer.Id}: {quantity} at {cost} each, {source.ShortCode} -> {target.ShortCode}");
         await ledger.ApplyAsync(from, asset, StockAction.TransferOut, -quantity, -quantity, "LabTransfer",

@@ -1572,6 +1572,11 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(12,3)")
                         .HasColumnName("available_after");
 
+                    b.Property<decimal?>("AvgCostAfter")
+                        .HasPrecision(14, 4)
+                        .HasColumnType("numeric(14,4)")
+                        .HasColumnName("avg_cost_after");
+
                     b.Property<IPAddress>("ClientIp")
                         .HasColumnType("inet")
                         .HasColumnName("client_ip");
