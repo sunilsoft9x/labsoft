@@ -215,9 +215,13 @@ public sealed class PurchaseOrderService(
             if (newTotal >= 1_000_000_000m)
                 throw new PurchaseOrderConflictException("invalid_receipt", "Received quantity exceeds the item's supported stock precision.");
             item.AverageUnitCost = decimal.Round(totalCost / newTotal, 4, MidpointRounding.AwayFromZero);
+            // The actual receipt cost is kept in the hash-chained ledger row (Guide 4.6); the PO line's
+            // unit_cost stays as the ordered (quoted) cost.
+            var receiptNotes = FormattableString.Invariant(
+                $"PO {purchaseOrder.PoNumber}: received {quantity:0.###} at {receiptCostByItem[itemId] / quantity:0.####} each");
             await ledger.ApplyAsync(item, null, StockAction.GoodsReceipt, quantity, quantity,
                 "purchase_order", purchaseOrder.Id, lab.DepartmentId, currentUser.UserId, clientIp,
-                cancellationToken: cancellationToken);
+                receiptNotes, cancellationToken);
             if (item.AvailableQty >= item.MinThreshold)
                 item.BelowThresholdSince = null;
         }

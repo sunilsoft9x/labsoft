@@ -72,6 +72,11 @@ public sealed class PurchaseOrderTests(PurchaseOrderFixture fixture) : IClassFix
 
         await using var db = fixture.CreateDb();
         Assert.Equal(2.3333m, (await db.Items.SingleAsync(item => item.Id == itemId)).AverageUnitCost);
+        var receipt = await db.StockLedger.SingleAsync(entry =>
+            entry.ItemId == itemId && entry.Action == StockAction.GoodsReceipt);
+        Assert.EndsWith(": received 5 at 3 each", receipt.Notes);
+        // The ordered (quoted) cost on the PO line is not overwritten by the actual receipt cost.
+        Assert.Equal(1m, (await db.PurchaseOrderLines.SingleAsync(line => line.Id == lineId)).UnitCost);
     }
 
     [Fact]

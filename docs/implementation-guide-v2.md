@@ -810,6 +810,7 @@ public static class StockMath
 
 - Create and edit in Draft; submit to Requested (perm `PoRequest`); approve (perm `PoApprove`, approver differs from requester).
 - `POST /api/purchase-orders/{id}/receipts` (perm `PoReceive`): body lists `{lineId, qtyReceived, unitCost, assetTags[]?}`. In one transaction: lock items in id order, update `qty_received`, recompute `avg_unit_cost` as a moving weighted average, create `asset_units` for serialised items (one per tag, count must equal quantity), write `GoodsReceipt` ledger rows, set PO status PartiallyReceived or Received.
+- Receipt cost (decided 2026-12-10, answers OPEN_QUESTIONS 21): no receipt table. `purchase_order_lines.unit_cost` keeps the ordered (quoted) cost and is never overwritten. The actual cost of each receipt is recorded in the `GoodsReceipt` ledger row's `notes` (`PO <number>: received <q> at <cost> each`), which the hash chain protects, and it feeds the moving average and each serialised unit's `acquisition_cost`. A receipt-history table can be added later if purchase reports need more.
 
 ## 4.7 Lab lifecycle and inter-lab transfers
 
