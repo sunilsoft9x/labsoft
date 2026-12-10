@@ -130,7 +130,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Draft counts by location, Incharge review, apply as `StocktakeAdjustment` ledger rows with reason.
   Done when: applying a stocktake reconciles counts and writes one ledger row per changed item.
 
-- [ ] **T-29 Labels PDF** · Tool: Copilot · Depends: T-13
+- [x] **T-29 Labels PDF** · Tool: Copilot · Depends: T-13
   Guide 4.8: PDFsharp/MigraDoc + ZXing.Net, vector QR and Code-128, 50x25 mm and A4 multi-up, embedded open font.
   Done when: generated PDF scans correctly with a phone for 5 sample labels of each type.
 

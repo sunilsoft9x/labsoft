@@ -265,3 +265,17 @@ Idempotency-Key: location-create-1
 Content-Type: application/json
 
 { "level": "Almirah", "parentId": null, "code": "IOT01-ALM01", "description": "Electronics" }
+
+### Generate 50x25 mm thermal labels PDF
+POST {{baseUrl}}/api/labels
+X-CSRF-TOKEN: {{csrf}}
+Content-Type: application/json
+
+{ "itemIds": ["{{itemId}}"], "format": "50x25" }
+
+### Generate A4 65-up labels PDF
+POST {{baseUrl}}/api/labels
+X-CSRF-TOKEN: {{csrf}}
+Content-Type: application/json
+
+{ "itemIds": ["{{itemId}}"], "format": "a4" }
