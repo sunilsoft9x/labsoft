@@ -403,6 +403,19 @@ Read AGENTS.md first and follow it strictly. Then do task T-30 (Reports and expo
 If a check still fails after two attempts, or you need a decision the docs do not answer, stop: write an entry in docs/HANDOFF.md (what you tried, exact error, files touched), commit it on the branch, push, and tell me.
 ```
 
+## Step 25a: T-30a (Copilot)
+
+**Copilot: T-30a Fast text search**
+```
+Read AGENTS.md first and follow it strictly. Then do task T-30a (Fast text search) from TASKS.md, and nothing else.
+1. Pull the latest main and create the branch task/T-30a.
+2. Read Guide 4.12 in docs/implementation-guide-v2.md and the existing item list and student endpoints.
+3. Implement the task and write the tests listed under "Done when". Use Testcontainers with PostgreSQL 18, never the in-memory provider.
+4. Run ./scripts/test.sh and the builds. Fix failures without weakening any test, constraint or permission check.
+5. When every "Done when" check passes: tick T-30a in TASKS.md, add a line to docs/PROGRESS.md (date, T-30a, Copilot, summary), commit, push and open a pull request titled "T-30a: Fast text search".
+For a small gap the docs do not answer, choose the option that loses no data, record it in docs/PROGRESS.md and carry on. Stop and write docs/HANDOFF.md only if a check still fails after two attempts.
+```
+
 ## Step 26: T-36 (Copilot) + T-31 (Antigravity)
 
 **Copilot: T-36 Mobile auth endpoints**

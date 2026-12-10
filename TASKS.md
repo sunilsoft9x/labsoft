@@ -139,7 +139,11 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   Spec 8 reports for phases 1 and 2, filters by department, lab, course, period and semester; XLSX (ClosedXML) and PDF; background export jobs.
   Done when: stock register totals equal ledger-derived totals on seeded data; cost columns hidden without `cost.view`; archived labs appear in reports for periods when they were active.
 
-- [ ] **T-31 Governance screens** · Tool: Antigravity · Depends: T-22 to T-30, T-18
+- [ ] **T-30a Fast text search** · Tool: Copilot · Depends: T-30
+  Guide 4.12. Enable `pg_trgm`; trigram GIN indexes on `students.full_name`, `items.name` and `items.sku`; item list search becomes case-insensitive; new `GET /api/students/search?q=` for staff.
+  Done when: item search matches regardless of case and treats `%` and `_` literally; student search returns at most 20 active students and needs 3+ characters; with `SET enable_seqscan = off` in a PostgreSQL 18 test, `EXPLAIN` for both searches shows the trigram index; the new route is in both authorization matrix tests.
+
+- [ ] **T-31 Governance screens** · Tool: Antigravity · Depends: T-22 to T-30, T-30a, T-18
   `/approvals`, `/purchase-orders`, `/stocktake`, `/reports`, `/settings/lab`, `/admin` (departments, labs, staff, backup status), `/department` dashboard.
   Done when: Playwright tests cover one happy path per screen.
 
