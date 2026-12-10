@@ -34,11 +34,11 @@ public sealed class ReportService(AppDbContext db, TimeProvider clock)
                 var candidates = await ledger.Where(x => x.Entry.CreatedAt < period.End)
                     .OrderBy(x => x.Entry.ItemId).ThenByDescending(x => x.Entry.CreatedAt)
                     .ThenByDescending(x => x.Entry.Sequence).ToListAsync(ct);
-                var activeLabs = period.Start is null ? null : candidates
-                    .Where(x => x.Entry.CreatedAt >= period.Start).Select(x => x.Lab.Id).ToHashSet();
                 foreach (var x in candidates.GroupBy(x => x.Item.Id).Select(g => g.First()))
                 {
-                    if (activeLabs is not null && !activeLabs.Contains(x.Lab.Id)) continue;
+                    // A snapshot lists every lab that existed at the as-of time, with or without
+                    // movements in the period; a lab archived by then no longer holds stock.
+                    if (x.Lab.ArchivedAt is DateTime archivedAt && archivedAt <= period.End) continue;
                     var row = Row(("lab", LabName(x.Lab)), ("itemId", x.Item.Id), ("sku", x.Item.Sku),
                         ("item", x.Item.Name), ("category", x.Item.Category), ("unit", x.Item.UnitCode),
                         ("total", x.Entry.TotalAfter), ("available", x.Entry.AvailableAfter),

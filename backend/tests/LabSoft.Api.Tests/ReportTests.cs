@@ -151,6 +151,14 @@ public sealed partial class AuthenticationTests
         Assert.Equal(8m, consumed.GetProperty("cost").GetDecimal());
         Assert.True(consumed.GetProperty("periodDays").GetInt32() >= 1);
 
+        var quietFrom = Uri.EscapeDataString(end.AddDays(1).ToString("O"));
+        var quietTo = Uri.EscapeDataString(end.AddDays(2).ToString("O"));
+        using var quiet = await admin.GetAsync($"/api/reports/stock-register?labId={labId}&from={quietFrom}&to={quietTo}");
+        Assert.Equal(HttpStatusCode.OK, quiet.StatusCode);
+        using var quietJson = JsonDocument.Parse(await quiet.Content.ReadAsStringAsync());
+        Assert.Equal(row.GetProperty("total").GetDecimal(),
+            quietJson.RootElement.GetProperty("rows").EnumerateArray().Single().GetProperty("total").GetDecimal());
+
         await using (var db = NewOwnerContext())
         {
             var lab = await db.Labs.SingleAsync(l => l.Id == labId);
