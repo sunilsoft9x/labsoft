@@ -1,7 +1,8 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
-import { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useIsFocused } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
+import { AppState, StyleSheet, Text, View } from 'react-native';
 import { createScanGate } from '../lib/scanGate';
 import { Button, Muted } from './ui';
 
@@ -11,6 +12,14 @@ const BARCODE_TYPES = ['qr', 'code128', 'code39'] as const;
 export function Scanner({ onScan, paused, height = 260 }: { onScan: (code: string) => void; paused?: boolean; height?: number }) {
   const [permission, requestPermission] = useCameraPermissions();
   const gate = useMemo(() => createScanGate(), []);
+  // Android gives the camera to one screen at a time. Each screen has its own scanner, so only the
+  // visible screen (with the app in the foreground) mounts one; going back re-opens it.
+  const focused = useIsFocused();
+  const [foreground, setForeground] = useState(AppState.currentState === 'active');
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => setForeground(state === 'active'));
+    return () => subscription.remove();
+  }, []);
 
   if (!permission) {
     return <View style={[styles.box, { height }]} />;
@@ -22,6 +31,9 @@ export function Scanner({ onScan, paused, height = 260 }: { onScan: (code: strin
         <Button label="Allow camera" onPress={() => void requestPermission()} />
       </View>
     );
+  }
+  if (!focused || !foreground) {
+    return <View style={[styles.box, { height }]} />;
   }
   return (
     <View style={[styles.box, { height }]}>
