@@ -229,3 +229,11 @@ a live database while the API is accepting requests.
    backup status page before returning the service to users.
 5. Replace the temporary identity file with its placeholder and return the private identity to offline
    storage. Do not keep decrypted archives on the server.
+
+## Android staff app (T-37)
+
+- Build and install steps: `mobile/README.md` (local Gradle build, no EAS). Phone test walkthrough: `mobile/TESTING.md`.
+- Server side: set `GOOGLE_ANDROID_CLIENT_ID` in `.env` to the Android OAuth client and restart `api`.
+- The app uses `https://<host>/m`; Cloudflare Access must keep `/m/api/*` as a Bypass (already in `ops/cloudflare/access-bypass.json`).
+- To cut off a lost phone, disable the staff user: the API checks the user is active on every mobile request, so the phone is refused at once.
+

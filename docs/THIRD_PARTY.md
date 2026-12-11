@@ -69,6 +69,33 @@ Every external package and tool used by LabSoft must use an approved open-source
 | `jsdom` | `26.1.0` | MIT | DOM environment for Vitest |
 | `@testing-library/react` | `16.3.3` | MIT | React component testing utilities |
 
+## Mobile app (`mobile/`, locked in `mobile/package-lock.json`)
+
+| Package | Version | Licence | Purpose |
+| --- | --- | --- | --- |
+| `expo` | `58.1.2` | MIT | Expo SDK 58 runtime and build tooling (local builds only, no EAS) |
+| `expo-router` | `58.0.35` | MIT | File-based navigation |
+| `expo-camera` | `58.0.14` | MIT | Camera barcode scanning (QR, Code-128, Code-39) |
+| `expo-auth-session` | `58.0.20` | MIT | Google sign-in (ID token) for staff |
+| `expo-web-browser` | `58.1.0` | MIT | Browser session for Google sign-in |
+| `expo-secure-store` | `58.0.4` | MIT | Access and refresh tokens in the Android Keystore |
+| `expo-crypto` | `58.0.9` | MIT | Idempotency-Key UUIDs |
+| `expo-file-system` | `58.0.17` | MIT | Saves the label PDF before sharing |
+| `expo-sharing` | `58.0.24` | MIT | Share sheet for label PDFs |
+| `expo-haptics` | `58.0.8` | MIT | Vibration on a successful scan |
+| `expo-constants / expo-linking / expo-status-bar` | `58.x` | MIT | Expo support modules |
+| `react / react-dom` | `19.3.0` | MIT | UI library (react-dom only satisfies expo-router's web peer) |
+| `react-native` | `0.88.2` | MIT | Native runtime |
+| `react-native-safe-area-context` | `5.11.1` | MIT | Safe-area layout |
+| `react-native-screens` | `4.31.0` | MIT | Native navigation screens |
+| `@react-native-community/netinfo` | `12.0.1` | MIT | Online/offline detection |
+| `@react-native-async-storage/async-storage` | `2.2.0` | MIT | Offline catalogue cache and shelf-audit queue |
+| `@tanstack/react-query (+ persist-client, async-storage-persister)` | `5.108.7` | MIT | Server state with a persisted read-only cache |
+| `jest / jest-expo / @types/jest` | `30.5.2 / 58.0.16 / 30.0.0` | MIT | Unit tests (dev only) |
+| `typescript` | `6.0.3` | Apache-2.0 | Type checking (dev only) |
+
+Transitive build-time packages are all open source (mostly MIT/ISC/Apache-2.0; also MPL-2.0 `lightningcss`, BlueOak-1.0.0, CC-BY-4.0 `caniuse-lite` data). No paid service is used: the APK is built locally with Gradle, not EAS.
+
 ## End-to-End Tests (`e2e/`, locked in `e2e/package-lock.json`)
 
 | Package | Version | Licence | Purpose |
