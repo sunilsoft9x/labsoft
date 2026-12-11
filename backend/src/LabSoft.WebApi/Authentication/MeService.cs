@@ -6,10 +6,23 @@ using Microsoft.EntityFrameworkCore;
 namespace LabSoft.WebApi.Authentication;
 
 /// <summary>Identity and lab access for the current session.</summary>
-public sealed record MeResponse(Guid Id, string Kind, string Email, string Name, bool IsSuperAdmin, IReadOnlyList<MeLabResponse> Labs);
+public sealed record MeResponse(
+    Guid Id,
+    string Kind,
+    string Email,
+    string Name,
+    bool IsSuperAdmin,
+    IReadOnlyList<MeLabResponse> Labs,
+    bool IsAdmin = false);
 
 /// <summary>Lab access and role-default permission modes.</summary>
-public sealed record MeLabResponse(Guid Id, string Name, Guid DepartmentId, bool InchargeAvailable, IReadOnlyDictionary<string, string> Permissions);
+public sealed record MeLabResponse(
+    Guid Id,
+    string Name,
+    Guid DepartmentId,
+    bool InchargeAvailable,
+    IReadOnlyDictionary<string, string> Permissions,
+    string? Role = null);
 
 public interface IMeService
 {
@@ -88,8 +101,8 @@ public sealed class MeService(AppDbContext db) : IMeService
                     permission => permission.Value.ToString().ToLowerInvariant(),
                     StringComparer.Ordinal);
             result.Add(new MeLabResponse(lab.Id, lab.Name, lab.DepartmentId,
-                availableIncharges.Contains(lab.Id), permissions));
+                availableIncharges.Contains(lab.Id), permissions, labRole?.ToString()));
         }
-        return new MeResponse(staff.Id, kind, staff.Email, staff.FullName, staff.IsSuperAdmin, result);
+        return new MeResponse(staff.Id, kind, staff.Email, staff.FullName, staff.IsSuperAdmin, result, staff.IsAdmin);
     }
 }

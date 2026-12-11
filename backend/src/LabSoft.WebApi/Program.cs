@@ -16,6 +16,7 @@ using LabSoft.WebApi.Organization;
 using LabSoft.WebApi.Students;
 using LabSoft.WebApi.Reports;
 using LabSoft.WebApi.Backups;
+using LabSoft.WebApi.Registry;
 using LabSoft.WebApi;
 using LabSoft.WebApi.Hosting;
 using LabSoft.WebApi.Cloudflare;
@@ -313,6 +314,16 @@ if (importStudents)
     catch (StudentRegistryImportException exception)
     {
         Console.Error.WriteLine($"Student registry import failed: {exception.Message}");
+        foreach (var error in exception.Errors.Skip(1))
+        {
+            Console.Error.WriteLine($"  {error}");
+        }
+
+        if (exception.TotalErrors > exception.Errors.Count)
+        {
+            Console.Error.WriteLine($"  ... and {exception.TotalErrors - exception.Errors.Count} more.");
+        }
+
         Environment.ExitCode = 1;
     }
 
@@ -384,6 +395,7 @@ if (!migrate && !seed)
     app.MapStocktakeEndpoints();
     app.MapReportEndpoints();
     app.MapBackupStatusEndpoints();
+    app.MapRegistryImportEndpoints();
 }
 
 app.Run();

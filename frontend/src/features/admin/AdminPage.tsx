@@ -96,6 +96,7 @@ export function AdminPage() {
   const [staffEmail, setStaffEmail] = useState('');
   const [staffFullName, setStaffFullName] = useState('');
   const [staffIsSuperAdmin, setStaffIsSuperAdmin] = useState(false);
+  const [staffIsAdmin, setStaffIsAdmin] = useState(false);
 
   const departmentsQuery = useQuery({
     queryKey: ['departments', 'admin'],
@@ -338,11 +339,13 @@ export function AdminPage() {
         email: staffEmail.trim(),
         fullName: staffFullName.trim(),
         isSuperAdmin: staffIsSuperAdmin,
+        isAdmin: staffIsAdmin,
       }),
     onSuccess: async (user) => {
       setStaffEmail('');
       setStaffFullName('');
       setStaffIsSuperAdmin(false);
+      setStaffIsAdmin(false);
       setBanner({ kind: 'success', message: `Provisioned staff user ${user.email}.` });
       await queryClient.invalidateQueries({ queryKey: ['all-staff'] });
     },
@@ -350,11 +353,12 @@ export function AdminPage() {
   });
 
   const updateStaffMutation = useMutation({
-    mutationFn: (args: { user: StaffUser; isActive: boolean; isSuperAdmin: boolean }) =>
+    mutationFn: (args: { user: StaffUser; isActive: boolean; isSuperAdmin: boolean; isAdmin?: boolean }) =>
       updateStaffUser(args.user.id, {
         fullName: args.user.fullName,
         isActive: args.isActive,
         isSuperAdmin: args.isSuperAdmin,
+        isAdmin: args.isAdmin ?? Boolean(args.user.isAdmin),
       }),
     onSuccess: async (user) => {
       setBanner({ kind: 'success', message: `Updated ${user.email}.` });
@@ -1174,6 +1178,14 @@ export function AdminPage() {
                 />
                 SuperAdmin
               </label>
+              <label className="inline-flex items-center gap-2 text-sm py-2" title="May import staff and students by CSV; no other SuperAdmin power">
+                <input
+                  type="checkbox"
+                  checked={staffIsAdmin}
+                  onChange={(e) => setStaffIsAdmin(e.target.checked)}
+                />
+                Admin (CSV imports)
+              </label>
             </div>
             <button
               type="submit"
@@ -1208,6 +1220,9 @@ export function AdminPage() {
                             SuperAdmin
                           </span>
                         )}
+                        {u.isAdmin && (
+                          <span className="mr-1 rounded bg-emerald-100 px-2 py-0.5 text-emerald-800">Admin</span>
+                        )}
                         {u.departmentRoles.map((d) => `${d.departmentName}: ${d.role}`).join(', ')}
                         {u.labRoles.length > 0 ? ` (${u.labRoles.length} lab role(s))` : ''}
                       </td>
@@ -1238,6 +1253,20 @@ export function AdminPage() {
                           className="text-xs text-slate-700 cursor-pointer"
                         >
                           {u.isSuperAdmin ? 'Demote' : 'Make SuperAdmin'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateStaffMutation.mutate({
+                              user: u,
+                              isActive: u.isActive,
+                              isSuperAdmin: u.isSuperAdmin,
+                              isAdmin: !u.isAdmin,
+                            })
+                          }
+                          className="text-xs text-emerald-700 cursor-pointer"
+                        >
+                          {u.isAdmin ? 'Remove Admin' : 'Make Admin'}
                         </button>
                       </td>
                     </tr>
@@ -1273,7 +1302,7 @@ export function AdminPage() {
                   <dd className="text-sm font-medium text-slate-900">
                     {registryStatusQuery.data.lastSyncedAt
                       ? formatIstDateTime(registryStatusQuery.data.lastSyncedAt)
-                      : 'Never synced via CSV importer'}
+                      : 'Never synced. Use CSV Import to upload the registry.'}
                   </dd>
                 </div>
               </dl>

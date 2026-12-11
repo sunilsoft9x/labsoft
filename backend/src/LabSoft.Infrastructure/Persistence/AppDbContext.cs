@@ -141,6 +141,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.HasIndex(x => x.Email).IsUnique();
             e.HasIndex(x => x.GoogleSub).IsUnique();
             e.Property(x => x.IsSuperAdmin).HasDefaultValue(false);
+            e.Property(x => x.IsAdmin).HasDefaultValue(false);
             e.Property(x => x.IsActive).HasDefaultValue(true);
             e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
             e.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");

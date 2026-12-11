@@ -44,7 +44,7 @@ public sealed class DomainSchemaTests
             ["staff_department_roles"] = ["user_id", "department_id", "role"],
             ["staff_lab_roles"] = ["user_id", "lab_id", "role", "absent_until"],
             ["staff_permission_overrides"] = ["user_id", "lab_id", "permission", "effect", "set_by", "set_at"],
-            ["staff_users"] = ["id", "email", "google_sub", "full_name", "is_super_admin", "is_active", "created_at", "updated_at"],
+            ["staff_users"] = ["id", "email", "google_sub", "full_name", "is_super_admin", "is_admin", "is_active", "created_at", "updated_at"],
             ["stock_ledger"] = ["seq", "lab_id", "department_id", "item_id", "asset_unit_id", "action", "delta_total", "delta_available", "total_after", "available_after", "avg_cost_after", "ref_type", "ref_id", "actor_id", "client_ip", "notes", "created_at", "prev_hash", "row_hash"],
             ["stocktake_lines"] = ["stocktake_id", "item_id", "counted_qty", "expected_available", "snapshot_sequence", "counted_asset_unit_ids", "expected_asset_unit_ids"],
             ["stocktakes"] = ["id", "lab_id", "location_id", "status", "counted_by", "counted_at", "applied_by", "applied_at", "reason", "notes"],

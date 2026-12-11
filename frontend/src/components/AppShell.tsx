@@ -74,7 +74,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="text-sm font-medium text-slate-900 leading-tight">{me.name}</span>
             <span className="text-xs text-slate-500">
               {me.email}
-              {me.isSuperAdmin ? ' · SuperAdmin' : me.kind === 'student' ? ' · Student' : ''}
+              {me.isSuperAdmin ? ' · SuperAdmin' : me.isAdmin ? ' · Admin' : me.kind === 'student' ? ' · Student' : ''}
             </span>
           </div>
 

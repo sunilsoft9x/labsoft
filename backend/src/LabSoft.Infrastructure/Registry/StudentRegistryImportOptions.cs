@@ -51,5 +51,18 @@ public sealed record StudentRegistryImportOptions(string CsvPath, bool AllowMass
     }
 }
 
-public sealed class StudentRegistryImportException(string message, Exception? innerException = null)
-    : Exception(message, innerException);
+public sealed class StudentRegistryImportException : RegistryImportException
+{
+    public StudentRegistryImportException(string message, Exception? innerException = null)
+        : base(message, innerException)
+    {
+    }
+
+    public StudentRegistryImportException(IReadOnlyList<string> errors, int totalErrors)
+        : base(errors, totalErrors)
+    {
+    }
+
+    /// <summary>True when the only reason for refusal is the mass-deactivation guard.</summary>
+    public bool MassDeactivationBlocked { get; init; }
+}

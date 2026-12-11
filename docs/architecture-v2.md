@@ -178,6 +178,7 @@ Scope follows the hierarchy. SuperAdmin acts university-wide. A Department Head 
 ## 3.1 Roles
 
 1. **SuperAdmin:** university-wide configuration, department creation, staff provisioning, all reports, global settings defaults.
+1a. **Admin (decided 2026-12-11):** a university-wide flag (`staff_users.is_admin`) that a SuperAdmin switches on or off. An Admin may import staff and run a full student registry sync from the web (Section 3.2a) and has no other SuperAdmin power: no department, lab or staff screens unless they also hold a department or lab role.
 2. **DepartmentHead (HOD or a nominated department coordinator):** creates and archives labs in the department, appoints Lab Incharges, sees all department labs and their reports and costs, receives overdue escalations, approves transfers between labs of the department, and can act as a fallback approver (Days loans, write-offs, POs) when an Incharge is absent. A department can have more than one DepartmentHead user.
 3. **LabIncharge (faculty head of a lab):** approves Days-basis loans, purchase requests and write-offs; sets lab defaults, thresholds and permission overrides; sees costs.
 4. **LabInstructor:** issues and receives items, requests Days loans for students, raises purchase requests, reports incidents; does not see costs unless granted.
@@ -230,6 +231,18 @@ Scope follows the hierarchy. SuperAdmin acts university-wide. A Department Head 
 - Shelf write-off (T-25) disposes stock that is on the shelf, not with a student: ledger action `WriteOff` with `delta_total = -q` **and** `delta_available = -q`, so `0 <= available <= total` holds; `ref_type = 'ShelfWriteOff'` and a mandatory reason. It needs `incident.approve` on that lab (Incharge, SuperAdmin, or Department Head as fallback) and is recorded in `admin_audit_log`. For a serialised item the write-off names the asset units, each becomes `WrittenOff`, and `q` equals the number of units. This is separate from the incident write-off in Section 5.3, which applies only to stock that is out with a student.
 
 "Grantable" means off by default and can be enabled by the Lab Incharge for a specific person in that lab. An Incharge cannot grant a permission they do not hold, and cannot grant `issue.days.approve`, `incident.approve` or `po.approve` to anyone below Incharge: approvals keep a separation of duties between the person who records an event and the person who approves it. The same person can never both report and approve the same incident.
+
+## 3.2a Registry CSV import from the web (decided 2026-12-11)
+
+| Import | SuperAdmin | Admin | Lab Incharge | Others |
+| --- | --- | --- | --- | --- |
+| Staff CSV | Yes | Yes | No | No |
+| Student CSV, full sync (deactivates students missing from the file) | Yes | Yes | No | No |
+| Student CSV, add and update only | Yes | Yes | Yes (Incharge of any active lab) | No |
+
+- Students are university-wide and not tied to a lab, so a Lab Incharge's upload adds new students and updates existing ones but never deactivates anyone.
+- Every web import is previewed first and nothing is written by the preview. A full sync keeps the CLI's mass-deactivation guard (more than 10% of active students, or more than 200) and needs an explicit "Allow mass deactivation"; the apply call quotes the preview's deactivation count and is refused (409 `registry_changed`) if the database moved on.
+- The staff import only adds: it creates staff users, updates names and adds lab roles (`lab_code`, `role`). It never deactivates staff, changes or removes an existing role, or grants SuperAdmin or Admin. An importer cannot change their own roles. Every change is written to `admin_audit_log`.
 
 ## 3.3 Override storage
 
