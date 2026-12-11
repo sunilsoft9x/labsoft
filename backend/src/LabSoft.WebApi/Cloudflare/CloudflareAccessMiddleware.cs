@@ -78,6 +78,17 @@ public sealed class CloudflareAccessMiddleware(RequestDelegate next, CloudflareA
             // With a Bearer header the policy scheme authenticates through the mobile JWT handler only.
             var mobileUser = context.User.Identity?.IsAuthenticated == true &&
                              string.Equals(context.User.FindFirstValue("kind"), "staff", StringComparison.Ordinal);
+            if (path.StartsWithSegments("/api") && !signIn && bearer && context.User.Identity?.IsAuthenticated != true)
+            {
+                // An expired (or otherwise invalid) mobile access token must answer 401, not 403: the app
+                // refreshes its 15-minute token on 401 and retries once. Nothing is let through.
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                context.Response.Headers.CacheControl = "no-store";
+                context.Response.Headers.WWWAuthenticate = "Bearer error=\"invalid_token\"";
+                await context.Response.WriteAsJsonAsync(new { title = "The access token is invalid or has expired." });
+                return;
+            }
+
             if (!path.StartsWithSegments("/api") || (!signIn && !(bearer && mobileUser)))
             {
                 await Deny(context, "The mobile path accepts only LabSoft mobile tokens (Cloudflare Access bypass).");
