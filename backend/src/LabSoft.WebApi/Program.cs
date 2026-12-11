@@ -239,6 +239,14 @@ if (app.Environment.IsDevelopment() && !migrate && !seed && !importStudents && !
 if (!migrate && !seed && !importStudents && !integrityCheck)
 {
     app.ValidateDiscoveryUrl();
+
+    if (!app.Services.GetRequiredService<CloudflareAccessOptions>().AccessCheckOn)
+    {
+        app.Logger.LogWarning(
+            "CloudflareAccess:Enforce is false: tunnel requests are NOT checked for a Cloudflare Access token. " +
+            "Staff pages are protected by LabSoft sign-in only. Set CF_ACCESS_ENFORCE=true once the Access " +
+            "application is set up (docs/runbook.md).");
+    }
 }
 
 if (migrate)

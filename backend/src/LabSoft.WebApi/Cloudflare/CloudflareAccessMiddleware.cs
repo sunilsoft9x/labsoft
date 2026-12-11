@@ -20,6 +20,25 @@ public sealed class CloudflareAccessOptions
     /// </summary>
     public bool RequireTunnel { get; set; }
 
+    /// <summary>
+    /// True (the default) to require a valid Cloudflare Access token on tunnel requests to non-bypassed paths.
+    /// False only for the interim period before the IT department has set up the Access application: the
+    /// tunnel-only rule, the mobile-path rules and LabSoft's own sign-in and authorisation still apply, but
+    /// staff pages are then protected by LabSoft's Google sign-in alone. Tunnel responses on non-bypassed paths then
+    /// carry <c>X-LabSoft-Access-Check: off</c> and the API logs a warning at startup. See docs/runbook.md.
+    /// </summary>
+    public bool AccessCheckOn => enforce;
+
+    private bool enforce = true;
+
+    /// <summary>
+    /// Fail safe: only an explicit "false" turns the Access check off. A missing, empty or mistyped value keeps
+    /// it on, and none of them stops the API from starting. So it is read here rather than by the configuration
+    /// binder, which is also why the property is not named Enforce.
+    /// </summary>
+    public void ReadEnforce(IConfiguration section) =>
+        enforce = !string.Equals(section["Enforce"]?.Trim(), "false", StringComparison.OrdinalIgnoreCase);
+
     public bool IsConfigured => Issuer is not null && !string.IsNullOrWhiteSpace(Audience);
 
     /// <summary>The normalised issuer, or null when TeamDomain is missing or not a cloudflareaccess.com URL.</summary>
@@ -45,6 +64,7 @@ public sealed class CloudflareAccessMiddleware(RequestDelegate next, CloudflareA
     public const string ViaHeader = "X-LabSoft-Via";
     public const string AssertionHeader = "Cf-Access-Jwt-Assertion";
     public const string ClientHeader = "X-LabSoft-Client";
+    public const string AccessCheckHeader = "X-LabSoft-Access-Check";
     private readonly JsonWebTokenHandler handler = new() { MapInboundClaims = false };
 
     public async Task InvokeAsync(HttpContext context)
@@ -101,6 +121,15 @@ public sealed class CloudflareAccessMiddleware(RequestDelegate next, CloudflareA
 
         if (bypass.IsBypassed(path))
         {
+            await next(context);
+            return;
+        }
+
+        if (!options.AccessCheckOn)
+        {
+            // Interim mode (CloudflareAccess:Enforce=false): no Access token is checked, so the request goes on
+            // to LabSoft's own sign-in and authorisation. The header makes the mode visible from outside.
+            context.Response.Headers[AccessCheckHeader] = "off";
             await next(context);
             return;
         }
@@ -200,7 +229,9 @@ public static class CloudflareAccessSetup
         services.AddSingleton(sp =>
         {
             var options = new CloudflareAccessOptions();
-            sp.GetRequiredService<IConfiguration>().GetSection(CloudflareAccessOptions.Section).Bind(options);
+            var section = sp.GetRequiredService<IConfiguration>().GetSection(CloudflareAccessOptions.Section);
+            section.Bind(options);
+            options.ReadEnforce(section);
             return options;
         });
         services.AddSingleton(_ => AccessBypassList.LoadEmbedded());
