@@ -425,13 +425,14 @@ export function createStaffUser(body: {
   email: string;
   fullName: string;
   isSuperAdmin: boolean;
+  isAdmin?: boolean;
 }): Promise<StaffUser> {
   return apiRequest<StaffUser>('/staff', { method: 'POST', body });
 }
 
 export function updateStaffUser(
   userId: string,
-  body: { fullName: string; isSuperAdmin: boolean; isActive: boolean },
+  body: { fullName: string; isSuperAdmin: boolean; isActive: boolean; isAdmin?: boolean },
 ): Promise<StaffUser> {
   return apiRequest<StaffUser>(`/staff/${encodeURIComponent(userId)}`, { method: 'PUT', body });
 }

@@ -161,6 +161,7 @@ CREATE TABLE staff_users (
   email text NOT NULL UNIQUE CHECK (email LIKE '%@chitkara.edu.in'),
   google_sub text UNIQUE, full_name text NOT NULL,
   is_super_admin boolean NOT NULL DEFAULT false,
+  is_admin boolean NOT NULL DEFAULT false,         -- Spec 3.1 item 1a: registry imports only
   is_active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -965,6 +966,15 @@ Routes addressed only by a resource id (for example `/api/issue-lines/{id}`, `/a
 
 Run `dotnet run --project backend/src/LabSoft.WebApi -- students import --csv <path>` to import a complete registry snapshot. The CSV header must contain exactly `roll_no,email,full_name,program,batch,semester` (columns may be reordered); semester may be blank. The importer validates the entire file before applying it in one serializable transaction, upserts by roll number, activates imported students, and deactivates active students absent from the snapshot. It preserves student-managed phone/notification preferences and Google account bindings. By default, it refuses to deactivate more than 10% of active students or more than 200 students, whichever limit is lower. The operator must explicitly pass `--allow-mass-deactivation` to override this guard.
 
+#### Web CSV import (`/imports`)
+
+The same importer backs the web page (Spec 3.2a). The CSV travels as text in a JSON body (`{ csv, mode, fileName, allowMassDeactivation, expectedDeactivated }`), so CSRF and `Idempotency-Key` apply as usual; files are limited to 8 MB.
+
+- `GET /api/admin/imports/access` returns `canImportStaff`, `canImportStudents` and the allowed `studentModes` (`FullSync`, `AddUpdateOnly`).
+- `POST /api/admin/students/import/preview` and `POST /api/admin/staff/import/preview` validate the whole file and return counts and sample rows without writing. A bad file returns 400 `invalid_csv` with `problems` (first 100) and `totalProblems`.
+- `POST /api/admin/students/import` applies in the request transaction under an advisory lock. A full sync must send `expectedDeactivated` from the preview (400 `preview_required` otherwise; 409 `registry_changed` if it differs) and returns 409 `mass_deactivation_needs_approval` when over the guard without `allowMassDeactivation`.
+- `POST /api/admin/staff/import` takes `email,full_name` and optional `lab_code,role` columns, one row per lab role, and only adds (Spec 3.2a).
+
 Errors use RFC 9457 ProblemDetails. Domain rule violations return 409 or 422 with a message suitable for the counter screen. All mutating requests from the web client carry the `X-CSRF-TOKEN` header and an `Idempotency-Key`.
 
 In T-11, lab archive is limited to empty labs as specified in Spec 3.2; stock disposal and transfers are implemented in T-25. Conflict titles include `open_issues`, `open_incidents`, `stock_remaining` and `open_purchase_orders`.
@@ -1009,6 +1019,7 @@ Exact lookups (roll number, email, SKU within a lab, asset tag, issue reference,
 | /reports | Incharge, SuperAdmin, granted users | Report filters, export jobs, downloads |
 | /student | Student | Read-only loans, countdowns, holds, receipts; phone and notification preferences |
 | /settings/lab | Incharge, SuperAdmin | Loan defaults, hours, limits, staff and overrides |
+| /imports | SuperAdmin, Admin (staff and students); Lab Incharge (students, add/update only) | CSV upload with preview, then apply |
 | /admin | SuperAdmin; Dept Head (own department) | Departments, labs, courses, mappings, staff provisioning, Department Heads, registry import status, backup status per destination |
 | /department | Department Head | Dashboard across the department's labs: stock alerts, overdue loans, pending fallback approvals, reports |
 

@@ -73,6 +73,8 @@ public sealed class StaffUser
     public string? GoogleSub { get; set; }
     public string FullName { get; set; } = string.Empty;
     public bool IsSuperAdmin { get; set; }
+    /// <summary>University-wide Admin: may import staff and run a full student registry sync (Spec 3.2a).</summary>
+    public bool IsAdmin { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

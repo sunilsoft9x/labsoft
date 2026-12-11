@@ -8,6 +8,8 @@ export interface MeLab {
   departmentId: string;
   inchargeAvailable: boolean;
   permissions: Record<string, PermissionMode>;
+  /** The caller's own role in this lab (LabIncharge, LabInstructor, LabAttendant); absent for SuperAdmin or Department Head access. */
+  role?: string | null;
 }
 
 export interface MeResponse {
@@ -16,6 +18,8 @@ export interface MeResponse {
   email: string;
   name: string;
   isSuperAdmin: boolean;
+  /** University-wide Admin (Spec 3.1 item 1a): registry CSV imports only. */
+  isAdmin?: boolean;
   labs: MeLab[];
 }
 
@@ -579,6 +583,7 @@ export interface StaffUser {
   email: string;
   fullName: string;
   isSuperAdmin: boolean;
+  isAdmin?: boolean;
   isActive: boolean;
   departmentRoles: Array<{ departmentId: string; departmentName: string; role: string }>;
   labRoles: Array<{ labId: string; labName: string; role: string }>;

@@ -79,4 +79,19 @@ describe('role-aware navigation from /api/me', () => {
     expect(paths).toContain('/reports');
     expect(getDefaultRoute(head, lab)).toBe('/department');
   });
+  it('shows CSV Import to SuperAdmin, Admin and Lab Incharge only', () => {
+    const base = { kind: 'staff' as const, email: 'x@chitkara.edu.in', name: 'X', isSuperAdmin: false };
+    const inchargeLab: MeLab = { ...makeLab({ 'issue.hourly': 'full' }), role: 'LabIncharge' };
+    const instructorLab: MeLab = { ...makeLab({ 'issue.hourly': 'full' }), role: 'LabInstructor' };
+
+    const admin: MeResponse = { ...base, id: 'a', isAdmin: true, labs: [] };
+    expect(getNavigationItems(admin, null).map((item) => item.path)).toEqual(['/imports']);
+    expect(getDefaultRoute(admin, null)).toBe('/imports');
+
+    const incharge: MeResponse = { ...base, id: 'i', labs: [inchargeLab] };
+    expect(getNavigationItems(incharge, inchargeLab).map((item) => item.path)).toContain('/imports');
+
+    const instructor: MeResponse = { ...base, id: 'n', labs: [instructorLab] };
+    expect(getNavigationItems(instructor, instructorLab).map((item) => item.path)).not.toContain('/imports');
+  });
 });

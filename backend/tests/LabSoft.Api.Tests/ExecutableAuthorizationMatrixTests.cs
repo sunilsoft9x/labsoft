@@ -301,6 +301,14 @@ public sealed partial class AuthenticationTests
         "/api/stocktakes/{id:guid}/apply" => new { reason = "Authorization matrix decision" },
         "/api/transfers" => new { fromItemId = ids.Item, toLabId = transferLabId, assetUnitId = ids.Asset, reason = "Matrix transfer" },
         "/api/labs/{labId:guid}/items/{itemId:guid}/shelf-writeoffs" => new { qty = 1, assetUnitIds = new[] { ids.Asset }, reason = "Matrix writeoff" },
+        "/api/admin/students/import/preview" or "/api/admin/students/import" => new
+        {
+            csv = "roll_no,email,full_name,program,batch,semester\n2110999990,matrix-import@chitkara.edu.in,Matrix Import,BE,2026,1\n"
+        },
+        "/api/admin/staff/import/preview" or "/api/admin/staff/import" => new
+        {
+            csv = "email,full_name\nmatrix-new-staff@chitkara.edu.in,Matrix New Staff\n"
+        },
         "/api/labels" => new { itemIds = new[] { ids.Item }, format = "50x25" },
         "/api/reports/{type}/exports" => new { filters = new { labId }, format = "pdf" },
         "/api/labs/{labId:guid}/issues" => new { studentId, courseId = ids.Course, identificationMethod = "RollNoTyped", lines = new[] { new { itemId = ids.Item, qty = 1, assetUnitId = ids.Asset } } },
@@ -335,6 +343,9 @@ public sealed partial class AuthenticationTests
         Access.Student => [MatrixPrincipal.Student],
         Access.SuperAdmin => [MatrixPrincipal.SuperAdmin],
         Access.AdminOrDepartmentHead => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.DepartmentHeadOther],
+        // ForeignLabStaff is a Lab Incharge of another lab, so it may run an add/update-only student import.
+        Access.StudentImporter => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.Incharge, MatrixPrincipal.ForeignLabStaff],
+        Access.StaffImporter => [MatrixPrincipal.SuperAdmin],
         Access.StaffManagerAny => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.DepartmentHeadOther,
             MatrixPrincipal.Incharge, MatrixPrincipal.ForeignLabStaff],
         Access.StaffManager => [MatrixPrincipal.SuperAdmin, MatrixPrincipal.DepartmentHeadOwn, MatrixPrincipal.Incharge],

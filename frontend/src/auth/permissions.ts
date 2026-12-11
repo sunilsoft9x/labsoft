@@ -9,6 +9,7 @@ export interface NavItem {
 export type RouteAccessRule =
   | { kind: 'student' }
   | { kind: 'staff-any' }
+  | { kind: 'registry-import' }
   | { kind: 'superadmin-or-perm'; permissions: string[]; modes: PermissionMode[] }
   | { kind: 'perm'; permissions: string[]; modes: PermissionMode[] };
 
@@ -96,6 +97,12 @@ export const ROUTE_DEFINITIONS: RouteDefinition[] = [
     },
   },
   {
+    path: '/imports',
+    label: 'CSV Import',
+    section: 'admin',
+    access: { kind: 'registry-import' },
+  },
+  {
     path: '/student',
     label: 'My Loans',
     section: 'student',
@@ -156,6 +163,11 @@ export function canAccessRule(
     return me.isSuperAdmin || me.labs.length > 0;
   }
 
+  if (rule.kind === 'registry-import') {
+    // Spec 3.2a: SuperAdmin and Admin import staff and students; a Lab Incharge imports students (add/update only).
+    return me.isSuperAdmin || Boolean(me.isAdmin) || me.labs.some((lab) => lab.role === 'LabIncharge');
+  }
+
   if (rule.kind === 'superadmin-or-perm' && me.isSuperAdmin) {
     return true;
   }
@@ -193,6 +205,9 @@ export function getDefaultRoute(
   }
   if (me.isSuperAdmin) {
     return '/admin';
+  }
+  if (me.isAdmin && me.labs.length === 0) {
+    return '/imports';
   }
   const firstNav = getNavigationItems(me, activeLab)[0];
   return firstNav ? firstNav.path : '/forbidden';

@@ -21,8 +21,9 @@ public sealed record LabStaffMemberResponse(
     string Role,
     DateTime? AbsentUntil,
     IReadOnlyList<PermissionOverrideDto> Overrides);
-public sealed record CreateStaffUserRequest(string Email, string FullName, bool IsSuperAdmin);
-public sealed record UpdateStaffUserRequest(string FullName, bool IsSuperAdmin, bool IsActive);
+public sealed record CreateStaffUserRequest(string Email, string FullName, bool IsSuperAdmin, bool IsAdmin = false);
+/// <summary>IsAdmin null keeps the current value, so older clients cannot demote an Admin by omission.</summary>
+public sealed record UpdateStaffUserRequest(string FullName, bool IsSuperAdmin, bool IsActive, bool? IsAdmin = null);
 public sealed record StaffDepartmentRoleSummary(Guid DepartmentId, string DepartmentName, string Role);
 public sealed record StaffLabRoleSummary(Guid LabId, string LabName, string Role);
 public sealed record StaffUserResponse(
@@ -32,7 +33,8 @@ public sealed record StaffUserResponse(
     bool IsSuperAdmin,
     bool IsActive,
     IReadOnlyList<StaffDepartmentRoleSummary> DepartmentRoles,
-    IReadOnlyList<StaffLabRoleSummary> LabRoles);
+    IReadOnlyList<StaffLabRoleSummary> LabRoles,
+    bool IsAdmin = false);
 
 public static class PermissionEndpoints
 {
@@ -124,7 +126,8 @@ public static class PermissionEndpoints
             staff.IsSuperAdmin,
             staff.IsActive,
             deptByUser.GetValueOrDefault(staff.Id, []),
-            labByUser.GetValueOrDefault(staff.Id, []))).ToList();
+            labByUser.GetValueOrDefault(staff.Id, []),
+            staff.IsAdmin)).ToList();
 
         return TypedResults.Ok<IReadOnlyList<StaffUserResponse>>(result);
     }
@@ -164,6 +167,7 @@ public static class PermissionEndpoints
             Email = normalizedEmail,
             FullName = request.FullName.Trim(),
             IsSuperAdmin = request.IsSuperAdmin,
+            IsAdmin = request.IsAdmin,
             IsActive = true,
             CreatedAt = now,
             UpdatedAt = now
@@ -180,6 +184,7 @@ public static class PermissionEndpoints
                 staffUser.Email,
                 staffUser.FullName,
                 staffUser.IsSuperAdmin,
+                staffUser.IsAdmin,
                 staffUser.IsActive
             }),
             ClientIp = httpContext.Connection.RemoteIpAddress
@@ -198,7 +203,7 @@ public static class PermissionEndpoints
         }
 
         return TypedResults.Created($"/api/staff/{staffUser.Id}",
-            new StaffUserResponse(staffUser.Id, staffUser.Email, staffUser.FullName, staffUser.IsSuperAdmin, staffUser.IsActive, [], []));
+            new StaffUserResponse(staffUser.Id, staffUser.Email, staffUser.FullName, staffUser.IsSuperAdmin, staffUser.IsActive, [], [], staffUser.IsAdmin));
     }
 
     private static async Task<IResult> UpdateStaffUserAsync(
@@ -253,11 +258,13 @@ public static class PermissionEndpoints
         {
             staffUser.FullName,
             staffUser.IsSuperAdmin,
+            staffUser.IsAdmin,
             staffUser.IsActive
         });
 
         staffUser.FullName = request.FullName.Trim();
         staffUser.IsSuperAdmin = request.IsSuperAdmin;
+        staffUser.IsAdmin = request.IsAdmin ?? staffUser.IsAdmin;
         staffUser.IsActive = request.IsActive;
         staffUser.UpdatedAt = DateTime.UtcNow;
 
@@ -265,6 +272,7 @@ public static class PermissionEndpoints
         {
             staffUser.FullName,
             staffUser.IsSuperAdmin,
+            staffUser.IsAdmin,
             staffUser.IsActive
         });
 
@@ -302,7 +310,8 @@ public static class PermissionEndpoints
             staffUser.IsSuperAdmin,
             staffUser.IsActive,
             deptRoles,
-            labRoles));
+            labRoles,
+            staffUser.IsAdmin));
     }
 
     private static async Task<IResult> ListLabStaffAsync(

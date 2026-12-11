@@ -148,6 +148,10 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   `/approvals`, `/purchase-orders`, `/stocktake`, `/reports`, `/settings/lab`, `/admin` (departments, labs, staff, backup status), `/department` dashboard.
   Done when: Playwright tests cover one happy path per screen.
 
+- [x] **T-31a Web CSV import for students and staff** · Tool: Claude · Depends: T-12, T-31
+  Spec 3.1 (Admin), 3.2a; Guide "Web CSV import". New `staff_users.is_admin` flag set by a SuperAdmin; `/imports` page with preview then apply; the CLI and web share `StudentRegistryImporter`.
+  Done when: staff import is SuperAdmin/Admin only and only adds; student full sync is SuperAdmin/Admin with the mass-deactivation guard and a stale-preview check; a Lab Incharge's student import never deactivates; every row problem is reported at once; the new routes are in both authorization matrix tests.
+
 ## Phase 3: Deployment and mobile
 
 - [x] **T-32 Production containers and compose** · Tool: Antigravity · Depends: Phase 2

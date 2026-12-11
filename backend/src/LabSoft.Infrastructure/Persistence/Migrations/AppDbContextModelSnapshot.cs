@@ -1640,6 +1640,12 @@ namespace LabSoft.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(true)
                         .HasColumnName("is_active");
 
+                    b.Property<bool>("IsAdmin")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_admin");
+
                     b.Property<bool>("IsSuperAdmin")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")

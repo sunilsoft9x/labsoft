@@ -7,6 +7,7 @@ import { AdminPage } from './features/admin/AdminPage';
 import { ApprovalsPage } from './features/approvals/ApprovalsPage';
 import { DepartmentDashboardPage } from './features/department/DepartmentDashboardPage';
 import { DeskPage } from './features/desk/DeskPage';
+import { ImportsPage } from './features/imports/ImportsPage';
 import { ItemsPage } from './features/items/ItemsPage';
 import { PurchaseOrdersPage } from './features/po/PurchaseOrdersPage';
 import { ReportsPage } from './features/reports/ReportsPage';
@@ -42,6 +43,8 @@ function renderRoutePage(path: string) {
       return <DepartmentDashboardPage />;
     case '/admin':
       return <AdminPage />;
+    case '/imports':
+      return <ImportsPage />;
     case '/student':
       return <StudentPortalPage />;
     default:
