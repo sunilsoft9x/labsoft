@@ -178,7 +178,9 @@ code="$(from_network nginx 8081 "GET /api/me HTTP/1.1" "Host: $HOST" | status_of
 [[ "$code" == "401" ]] || fail "bypassed /api/me should reach the app (401 without a session), got $code"
 # Android path: bypasses Access, but only with a LabSoft mobile token.
 denied "GET /m/api/staff HTTP/1.1" "Host: $HOST" || fail "mobile path without a Bearer token was not refused"
-denied "GET /m/api/staff HTTP/1.1" "Host: $HOST" "Authorization: Bearer forged" || fail "mobile path accepted a forged token"
+# A forged or expired token answers 401 (the app then refreshes once), never access.
+code="$(from_network nginx 8081 "GET /m/api/staff HTTP/1.1" "Host: $HOST" "Authorization: Bearer forged" | status_of)"
+[[ "$code" == "401" ]] || fail "mobile path with a forged token should answer 401, got $code"
 code="$(from_network nginx 8081 "POST /m/api/auth/mobile/refresh HTTP/1.1" "Host: $HOST" "Content-Type: application/json" "Content-Length: 0" | status_of)"
 [[ "$code" != "403" && "$code" != "404" ]] || fail "mobile refresh endpoint not reachable through /m/api/ ($code)"
 # Nothing reaches the API around nginx: a direct request from another container is refused.

@@ -171,9 +171,10 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   `/api/auth/mobile/google` and `/refresh` with 15-min access tokens and rotating refresh tokens (Spec 2.2).
   Done when: refresh rotation works; reusing an old refresh token revokes the family; students are refused.
 
-- [ ] **T-37 Android staff app** · Tool: Antigravity · Depends: T-36, T-14, T-15
+- [x] **T-37 Android staff app** · Tool: Antigravity · Depends: T-36, T-14, T-15
   Guide 6.5: Expo app, `expo-auth-session` Google login, scan hub, express issue, return/settle, shelf audit (offline queue for counts only), item lookup, label PDF share. Local Android build, no paid EAS.
   Done when: on a real Android phone on campus Wi-Fi, a two-item issue and a consumable settlement succeed; issue buttons are disabled offline.
+  Checked 2026-12-11 by Sunil on a real Android phone over the internet (quick tunnel): two-item issue, consumable settlement (solder 496/496), issue disabled offline, stay signed in and sign out. Phone-test fixes in PR #82.
   Note (2026-12-10): app built in `mobile/` (PR for T-37); build and Google client steps in `mobile/README.md`. Access is over the internet via `https://<host>/m` (Sunil: no campus LAN use), so test on any network.
 
 ## Phase 4: Hardening and go-live

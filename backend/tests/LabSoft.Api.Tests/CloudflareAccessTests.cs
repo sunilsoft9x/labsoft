@@ -111,13 +111,13 @@ public sealed class CloudflareAccessTests : IAsyncLifetime
         });
     }
 
-    private string MobileToken(string email) => new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+    private string MobileToken(string email, int expiresInMinutes = 15) => new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
     {
         Issuer = "labsoft-api",
         Audience = "labsoft-mobile",
-        IssuedAt = DateTime.UtcNow,
-        NotBefore = DateTime.UtcNow,
-        Expires = DateTime.UtcNow.AddMinutes(15),
+        IssuedAt = DateTime.UtcNow.AddMinutes(expiresInMinutes - 15),
+        NotBefore = DateTime.UtcNow.AddMinutes(expiresInMinutes - 15),
+        Expires = DateTime.UtcNow.AddMinutes(expiresInMinutes),
         Subject = new ClaimsIdentity([new Claim("sub", staffId.ToString("D")), new Claim("kind", "staff"), new Claim("email", email)]),
         SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(mobileKey), SecurityAlgorithms.HmacSha256)
     });
@@ -286,7 +286,17 @@ public sealed class CloudflareAccessTests : IAsyncLifetime
         // Without one, or with a forged one, the bypass gives nothing.
         Assert.True(await IsAccessDenial(await Send(client, "/api/staff", mobile: true)));
         Assert.True(await IsAccessDenial(await Send(client, "/api/me", mobile: true)));
-        Assert.True(await IsAccessDenial(await Send(client, "/api/staff", mobile: true, bearer: "forged.token.value")));
+
+        // An expired or forged Bearer token gets 401 (so the app refreshes once), never access.
+        foreach (var token in new[] { MobileToken(StaffEmail, expiresInMinutes: -1), "forged.token.value" })
+        {
+            foreach (var method in new[] { HttpMethod.Get, HttpMethod.Post })
+            {
+                var response = await Send(client, "/api/staff", mobile: true, bearer: token, method: method);
+                Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+                Assert.Contains("invalid_token", response.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+            }
+        }
         Assert.True(await IsAccessDenial(await Send(client, "/health/ready", mobile: true, bearer: MobileToken(StaffEmail))));
 
         // Sign-in and refresh are reachable so the app can obtain tokens (they fail here on the empty body).
