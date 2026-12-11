@@ -78,6 +78,9 @@ services:
       CloudflareAccess__Audience: ${CF_ACCESS_AUD:-}
       # Tunnel-only (default): refuse anything that did not come through nginx's tunnel listener.
       CloudflareAccess__RequireTunnel: "true"
+      # Interim switch (docs/runbook.md): false only until the Access application is set up. The API then
+      # skips the Access token check and relies on LabSoft's own sign-in, and logs a warning at startup.
+      CloudflareAccess__Enforce: ${CF_ACCESS_ENFORCE:-true}
     secrets: [db_app_conn, jwt_signing_key, receipt_hmac_key, backup_host_token]
     volumes:
       - dpkeys:/var/lib/labsoft/keys
@@ -102,6 +105,9 @@ services:
     build:
       context: .
       dockerfile: nginx/Dockerfile
+      # Baked into the login page at build time: rebuild (up --build) after changing it in .env.
+      args:
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_WEB_CLIENT_ID:-}
     user: "101:101"
     read_only: true
     tmpfs: [/tmp]

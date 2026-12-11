@@ -63,7 +63,8 @@ public sealed class CloudflareAccessTests : IAsyncLifetime
         attackerKey.Dispose();
     }
 
-    private WebApplicationFactory<Program> CreateFactory(TestKeys keys, bool requireTunnel = false, bool configured = true) =>
+    private WebApplicationFactory<Program> CreateFactory(TestKeys keys, bool requireTunnel = false, bool configured = true,
+        string? enforce = null) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Production");
@@ -75,7 +76,8 @@ public sealed class CloudflareAccessTests : IAsyncLifetime
                 ["Authentication:MobileJwtSigningKey"] = Convert.ToBase64String(mobileKey),
                 ["CloudflareAccess:TeamDomain"] = configured ? Team + "/" : null,
                 ["CloudflareAccess:Audience"] = configured ? Aud : null,
-                ["CloudflareAccess:RequireTunnel"] = requireTunnel ? "true" : "false"
+                ["CloudflareAccess:RequireTunnel"] = requireTunnel ? "true" : "false",
+                ["CloudflareAccess:Enforce"] = enforce
             }));
             builder.ConfigureServices(services =>
             {
@@ -272,6 +274,57 @@ public sealed class CloudflareAccessTests : IAsyncLifetime
         await using var lanAllowed = CreateFactory(Keys(), requireTunnel: false);
         using var lanClient = lanAllowed.CreateClient();
         Assert.False(await IsAccessDenial(await Send(lanClient, "/api/staff", tunnel: false)));
+    }
+
+    [Fact]
+    public async Task AccessCheck_IsEnforcedByDefault()
+    {
+        Assert.True(new CloudflareAccessOptions().AccessCheckOn);
+
+        // Missing, empty or mistyped values keep the check on; only an explicit "false" turns it off.
+        foreach (var value in new[] { null, "", "  ", "true", "no", "0", "flase" })
+        {
+            await using var factory = CreateFactory(Keys(), enforce: value);
+            using var client = factory.CreateClient();
+            var response = await Send(client, "/api/staff");
+
+            Assert.True(await IsAccessDenial(response), value ?? "(missing)");
+            Assert.False(response.Headers.Contains(CloudflareAccessMiddleware.AccessCheckHeader));
+        }
+    }
+
+    [Fact]
+    public async Task AccessCheckOff_LeavesLabSoftSignInAndAuthorisationInCharge()
+    {
+        await using var factory = CreateFactory(Keys(), enforce: "false");
+        using var client = factory.CreateClient();
+
+        // No Access token needed, but LabSoft still wants its own sign-in; the mode is visible in a header.
+        var anonymous = await Send(client, "/api/staff");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        Assert.Equal("off", Assert.Single(anonymous.Headers.GetValues(CloudflareAccessMiddleware.AccessCheckHeader)));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(client, "/api/staff", assertion: "not-a-jwt")).StatusCode);
+
+        var signedIn = await Send(client, "/api/staff", bearer: MobileToken(StaffEmail));
+        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await Send(client, "/api/staff", bearer: MobileToken(StaffEmail, expiresInMinutes: -1))).StatusCode);
+
+        // The mobile path still accepts only valid LabSoft mobile tokens.
+        Assert.True(await IsAccessDenial(await Send(client, "/api/staff", mobile: true)));
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await Send(client, "/api/staff", mobile: true, bearer: "forged.token.value")).StatusCode);
+    }
+
+    [Fact]
+    public async Task AccessCheckOff_StillRefusesRequestsThatSkipTheTunnel()
+    {
+        await using var factory = CreateFactory(Keys(), requireTunnel: true, enforce: "false");
+        using var client = factory.CreateClient();
+
+        Assert.True(await IsAccessDenial(await Send(client, "/api/staff", tunnel: false)));
+        Assert.True(await IsAccessDenial(await Send(client, "/api/me", tunnel: false)));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(client, "/api/staff")).StatusCode);
     }
 
     [Fact]

@@ -70,6 +70,32 @@ Checks after setup (from a phone on mobile data, not campus Wi-Fi):
 The Android app uses `https://labsoft.chitkara.edu.in/m` as its base address; nginx maps `/m/api/...` to
 the API and the API accepts only LabSoft mobile tokens there.
 
+## Before Cloudflare Access is set up (interim switch)
+
+If the tunnel is live but the Access application (steps above) is not set up yet, for example while the
+IT department arranges it, the API would refuse every staff page through the tunnel. To run in the
+meantime with LabSoft's own security only:
+
+1. In `.env` set `CF_ACCESS_ENFORCE=false` (leave `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` as they are),
+   then `docker compose up -d --wait`.
+2. Check it: `curl -sI https://<host>/api/staff | grep -i '^HTTP\|x-labsoft-access-check'` shows
+   `401` (LabSoft asks for a sign-in) and `x-labsoft-access-check: off`. The API log has a warning at
+   every start while the switch is off.
+
+What still applies while it is off: requests must come through the tunnel (anything else is refused),
+the `/m/api/` path accepts only LabSoft mobile tokens, and every staff page and API needs LabSoft's
+Google sign-in (`chitkara.edu.in` accounts that are active LabSoft staff) and LabSoft's own role
+checks. What is lost: Cloudflare's extra login in front of staff pages, so anyone on the internet can
+reach the LabSoft sign-in page and the staff API (which answers 401 without a session).
+
+The web sign-in needs a real Google **Web application** OAuth client whose authorised JavaScript
+origins include `https://<host>` (no redirect URI needed), in `.env` as `GOOGLE_WEB_CLIENT_ID`.
+The ID is built into the login page, so rebuild after changing it: `docker compose up -d --build --wait`.
+
+When the Access application is ready: finish steps 1 to 4 of "Cloudflare Access", set
+`CF_ACCESS_ENFORCE=true` (or delete the line), `docker compose up -d --wait`, and run the checks above.
+The `x-labsoft-access-check` header must be gone and a tunnel request without an Access token gets 403.
+
 ## Optional LAN listener: enabling it (T-33)
 
 Off by default. To enable: set `LAN_BIND_IP` (and `LETSENCRYPT_EMAIL`) in `.env`, then always pass both

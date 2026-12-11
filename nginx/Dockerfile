@@ -12,7 +12,10 @@ RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -s /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
     npm ci --no-audit --no-fund
 COPY frontend/ ./
-RUN npm run build
+# The Google web OAuth client ID is public (it appears in the page); compose passes GOOGLE_WEB_CLIENT_ID.
+# Without it the login page shows a notice instead of the Google sign-in button.
+ARG VITE_GOOGLE_CLIENT_ID=""
+RUN VITE_GOOGLE_CLIENT_ID="$VITE_GOOGLE_CLIENT_ID" npm run build
 
 # A throwaway certificate for the `nginx -t` build check only; never copied into the final image.
 FROM postgres:18.7-bookworm AS testcert
