@@ -78,7 +78,7 @@ services:
       CloudflareAccess__Audience: ${CF_ACCESS_AUD:-}
       # Tunnel-only (default): refuse anything that did not come through nginx's tunnel listener.
       CloudflareAccess__RequireTunnel: "true"
-    secrets: [db_app_conn, jwt_signing_key, receipt_hmac_key]
+    secrets: [db_app_conn, jwt_signing_key, receipt_hmac_key, backup_host_token]
     volumes:
       - dpkeys:/var/lib/labsoft/keys
     depends_on:
@@ -147,6 +147,38 @@ services:
         limits: { memory: 256m }
     restart: unless-stopped
 
+  backup:
+    profiles: [backup]
+    build:
+      context: .
+      dockerfile: ops/backup.Dockerfile
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      HOME: /tmp
+      TZ: UTC
+    secrets:
+      - pg_owner_password
+      - backup_host_token
+      - backup_age_recipient
+      - backup_age_identity
+      - rclone_config
+      - gdrive_sa_json
+    volumes:
+      - backupdata:/var/lib/labsoft/backups
+      - ${BACKUP_CONFIG_HOST_PATH:-./ops/backup.conf}:/etc/labsoft/backup.conf:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      api: { condition: service_healthy }
+    networks: [internal]
+    restart: "no"
+    deploy:
+      resources:
+        limits: { memory: 512m }
+
 networks:
   internal:
     ipam:
@@ -156,6 +188,7 @@ networks:
 volumes:
   pgdata: {}
   dpkeys: {}
+  backupdata: {}
 
 secrets:
   pg_owner_password:
@@ -172,3 +205,13 @@ secrets:
     file: ${SECRETS_DIR:-./secrets}/receipt_hmac_key
   cf_tunnel_token:
     file: ${SECRETS_DIR:-./secrets}/cf_tunnel_token
+  backup_host_token:
+    file: ${SECRETS_DIR:-./secrets}/backup_host_token
+  backup_age_recipient:
+    file: ${SECRETS_DIR:-./secrets}/backup_age_recipient
+  backup_age_identity:
+    file: ${SECRETS_DIR:-./secrets}/backup_age_identity
+  rclone_config:
+    file: ${SECRETS_DIR:-./secrets}/rclone_config
+  gdrive_sa_json:
+    file: ${SECRETS_DIR:-./secrets}/gdrive_sa_json

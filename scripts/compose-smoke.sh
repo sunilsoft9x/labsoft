@@ -11,10 +11,34 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-WORK="$(mktemp -d)"
+# The stack uses the fixed internal subnet 172.30.0.0/24, which the nginx
+# tunnel allowlist and Proxy__NginxIp depend on. Fail early and clearly if
+# another Docker network on this host already overlaps it.
+overlap="$(docker network inspect $(docker network ls -q) \
+  --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null | python3 -c '
+import ipaddress, sys
+want = ipaddress.ip_network("172.30.0.0/24")
+for line in sys.stdin:
+    name, *subnets = line.split()
+    for subnet in subnets:
+        try:
+            if ipaddress.ip_network(subnet, strict=False).overlaps(want) and name != "labsoft-smoke_internal":
+                print(f"{name} ({subnet})")
+        except ValueError:
+            pass
+' || true)"
+if [[ -n "$overlap" ]]; then
+  echo "FAIL: Docker network(s) overlapping 172.30.0.0/24: $overlap" >&2
+  echo "Stop that stack or run: docker network rm <name>, then re-run this script." >&2
+  exit 1
+fi
+
+WORK="$(mktemp -d "$HOME/labsoft-smoke.XXXXXX")"
 export COMPOSE_PROJECT_NAME="labsoft-smoke"
 export SECRETS_DIR="$WORK/secrets"
 export APP_VERSION="smoke"
+export BACKUP_CONFIG_HOST_PATH="$WORK/backup.conf"
+export COMPOSE_ENV_FILE=/dev/null
 export LABSOFT_HOSTNAME="labsoft.smoke.test"
 export LAN_BIND_IP="127.0.0.1"
 export LAN_HTTPS_PORT="${LAN_HTTPS_PORT:-18443}"
@@ -59,15 +83,64 @@ from_network() {
 status_of() { head -n1 | awk '{print $2}'; }
 
 ./ops/make-secrets.sh --dir "$SECRETS_DIR" >/dev/null
+cat > "$BACKUP_CONFIG_HOST_PATH" <<'EOF'
+BACKUP_REMOTES=(
+  "gdrive:LabSoft-Backups"
+  "onedrive:LabSoft-Backups"
+  "nas:LabSoft-Backups"
+)
+LOCAL_DIR=/var/lib/labsoft/backups
+LOCAL_KEEP=3
+RETENTION_DAILY=14
+RETENTION_WEEKLY=8
+RETENTION_MONTHLY=12
+STATUS_URL=http://api:8080/api/admin/backup-status
+EOF
+cat > "$SECRETS_DIR/rclone_config" <<'EOF'
+[gdrive]
+type = alias
+remote = /var/lib/labsoft/backups/test-remotes/gdrive
+
+[onedrive]
+type = alias
+remote = /var/lib/labsoft/backups/test-remotes/onedrive
+
+[nas]
+type = alias
+remote = /var/lib/labsoft/backups/test-remotes/nas
+EOF
+chmod 644 "$SECRETS_DIR/rclone_config"
 compose config -q
 pass "compose.yaml is valid"
 
 if [[ "${SMOKE_NO_BUILD:-}" != "1" ]]; then
-  compose build api nginx
+  compose build api nginx backup
 fi
 
 compose up -d --wait --wait-timeout 300
 pass "default stack reached healthy state"
+
+backup_ports="$(
+  compose --profile backup config --format json |
+    python3 -c 'import json, sys; service=json.load(sys.stdin)["services"]["backup"]; print(service.get("ports", []))'
+)"
+[[ "$backup_ports" == "[]" ]] || fail "backup service publishes a host port: $backup_ports"
+key_output="$(compose --profile backup run --rm --entrypoint age-keygen backup)"
+recipient="$(sed -n 's/^# public key: //p' <<<"$key_output" | head -n1)"
+identity="$(sed -n '/^AGE-SECRET-KEY-/p' <<<"$key_output" | head -n1)"
+[[ -n "$recipient" && -n "$identity" ]] || fail "could not generate a temporary age key for backup smoke test"
+printf '%s\n' "$recipient" > "$SECRETS_DIR/backup_age_recipient"
+printf '%s\n' "$identity" > "$SECRETS_DIR/backup_age_identity"
+chmod 644 "$SECRETS_DIR/backup_age_recipient" "$SECRETS_DIR/backup_age_identity"
+
+compose --profile backup run --rm backup run
+successful_destinations="$(compose exec -T postgres psql -U labsoft_owner -d labsoft -tAc \
+  "SELECT count(*) FROM backup_destination_status WHERE last_attempt_ok")"
+[[ "$successful_destinations" == "3" ]] || fail "expected three successful backup destination reports, got $successful_destinations"
+pass "encrypted backup uploaded and verified to each configured remote; status reported"
+
+./ops/restore-drill.sh gdrive:LabSoft-Backups
+pass "restore drill recovered the latest backup and passed the database integrity check"
 
 # ---------------- Phase A: default, internet-only through the tunnel listener ----------------
 for svc in postgres api nginx; do

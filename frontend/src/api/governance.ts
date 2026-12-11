@@ -1,6 +1,7 @@
 import { apiRequest, fetchExportJobResult, ExportDownloadResult } from './client';
 import {
   Course,
+  BackupDestinationStatus,
   DaysIssueRequest,
   Department,
   GoodsReceiptLineInput,
@@ -437,4 +438,8 @@ export function updateStaffUser(
 
 export function getStudentRegistryStatus(): Promise<StudentRegistryStatus> {
   return apiRequest<StudentRegistryStatus>('/admin/registry-status');
+}
+
+export function getBackupDestinationStatuses(): Promise<BackupDestinationStatus[]> {
+  return apiRequest<BackupDestinationStatus[]>('/admin/backup-status');
 }

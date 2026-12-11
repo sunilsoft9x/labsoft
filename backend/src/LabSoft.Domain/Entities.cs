@@ -414,3 +414,15 @@ public sealed class IdempotencyRecord
     public JsonDocument ResponseBody { get; set; } = JsonDocument.Parse("{}");
     public DateTime CreatedAt { get; set; }
 }
+
+public sealed class BackupDestinationStatus
+{
+    public string Destination { get; set; } = string.Empty;
+    public bool LastAttemptOk { get; set; }
+    public long LastAttemptSizeBytes { get; set; }
+    public string? LastAttemptError { get; set; }
+    public DateTime LastAttemptAt { get; set; }
+    public string? LastSuccessFileName { get; set; }
+    public long? LastSuccessSizeBytes { get; set; }
+    public DateTime? LastSuccessAt { get; set; }
+}

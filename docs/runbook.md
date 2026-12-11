@@ -122,6 +122,114 @@ certificate from `./secrets`, and reloads itself when the copy changes.
   for audit rows and rate limits is the TCP peer), TLS 1.1 is refused, HTTP redirects to HTTPS, and a
   deployed certificate is picked up without a restart.
 
+## Backups (T-35)
+
+The `backup` Compose service is an on-demand worker in the `backup` profile. It publishes no host port.
+The host scheduler starts it nightly at 01:00 IST; Compose brings up PostgreSQL and the API dependencies
+if needed. Dumps are created with PostgreSQL 18 `pg_dump -Fc`, encrypted with `age` before any upload,
+verified with rclone, and reported to the SuperAdmin backup-status page. The default destinations are
+the university Google Shared Drive and campus NAS. OneDrive is opt-in; add its remote to
+`ops/backup.conf`. Retention keeps 14 daily, 8 weekly, and 12 monthly backups per remote, plus 3 local
+copies in the `backupdata` volume.
+
+### Configure destinations and encryption
+
+1. Run `./ops/make-secrets.sh` on the server if it has not already been run. It creates the rclone
+   configuration, Drive service-account file, backup status token, age-recipient placeholder, and an
+   empty-for-practical-purposes identity placeholder under `secrets/`. The directory is mode 0700 and
+   is never committed.
+2. On an offline IT workstation with age installed, create the recovery key:
+   `age-keygen -o labsoft-backup-identity.txt`. Keep that identity offline (sealed media or printed
+   recovery copy). Copy only its `# public key: age1...` recipient into `secrets/backup_age_recipient`.
+   The online backup worker receives the recipient only; it does not hold the private key.
+3. Configure Google Drive on a trusted workstation. Use a university-owned Google Workspace service
+   account, grant it Content Manager on the Shared Drive, and place its JSON key in the protected
+   `secrets/gdrive_sa_json` file. Create a `gdrive` remote using
+   `rclone config --config secrets/rclone_config`, choose the Drive backend and `drive` scope, set the
+   Shared Drive ID, and set its `service_account_file` to `/run/secrets/gdrive_sa_json`. Securely
+   transfer the completed config and service-account file to the server's `secrets/` directory.
+4. To enable OneDrive, create an `onedrive` remote with
+   `rclone config --config secrets/rclone_config`; select OneDrive for Business or the approved
+   SharePoint document library and complete OAuth from the trusted workstation. Securely transfer the
+   updated config to the server. The resulting token is stored in the rclone config secret, not an
+   environment variable. Add
+   `"onedrive:LabSoft-Backups"` to `BACKUP_REMOTES` in `ops/backup.conf`.
+5. Configure the `nas` remote using the SFTP or SMB backend in
+   `rclone config --config secrets/rclone_config`. Put the NAS hostname, account and credential in this
+   protected config. Do not put credentials in `ops/backup.conf`.
+6. Replace each configured remote path in `ops/backup.conf` with the actual destination folder. At least
+   one remote must be configured. Check connectivity from the backup image:
+
+   ```sh
+   docker compose --profile backup run --rm --entrypoint rclone backup \
+     --config /run/secrets/rclone_config lsd gdrive:
+   docker compose --profile backup run --rm --entrypoint rclone backup \
+     --config /run/secrets/rclone_config lsd nas:
+   ```
+
+### Nightly schedule and status
+
+Add a root-owned host cron entry. Host scheduling keeps the job independent of the app process, while
+the one-shot Compose worker supplies pinned `pg_dump`, `age`, and rclone tools:
+
+```cron
+CRON_TZ=Asia/Kolkata
+0 1 * * * cd /opt/labsoft && /usr/bin/docker compose --profile backup run --rm backup >> /var/log/labsoft-backup.log 2>&1
+```
+
+For a manual run, execute `docker compose --profile backup run --rm backup`. Each enabled remote gets
+an encrypted `.dump.age` object and an independently verified upload. The worker reports success or
+failure with its Docker-secret bearer token to `/api/admin/backup-status`; the API stores the latest
+attempt and last successful filename/time. SuperAdmins can see this at Administration → Registry &
+Backup Status. A failed transfer or status report exits non-zero and remains visible in the worker log.
+
+### Monthly restore drill
+
+Perform one drill each month, rotating through configured remotes. Because the decryption identity stays
+offline, an operator must retrieve it from sealed storage for the drill. Copy it temporarily into
+`secrets/backup_age_identity` (the secrets directory remains root-only), then run:
+
+```sh
+./ops/restore-drill.sh gdrive:LabSoft-Backups
+```
+
+The script downloads the newest matching dump from that remote, decrypts it, restores it into a fresh
+PostgreSQL 18 scratch container with no published port, and runs LabSoft's stock-ledger/conservation
+integrity check against the restored database. The scratch container and plaintext restore file are
+removed on exit. Record the date, remote, selected filename, and pass/fail result in the IT operations
+log. After the drill, replace the contents of `secrets/backup_age_identity` with its placeholder comment
+and return the private identity to offline storage.
+
+### Restore to a replacement database
+
+Use this procedure on a replacement server or a deliberately empty LabSoft database; do not restore over
+a live database while the API is accepting requests.
+
+1. Stop the application stack and preserve the original PostgreSQL volume for investigation. Keep the
+   Compose project and secret files in place, then start only the empty PostgreSQL service:
+   `docker compose down` followed by `docker compose up -d --wait postgres`.
+2. Retrieve the private age identity from offline storage and temporarily place it at
+   `secrets/backup_age_identity`. Download and decrypt the newest usable dump:
+   `docker compose --profile backup run --rm --no-deps backup restore-download gdrive:LabSoft-Backups`.
+3. Stream the plaintext archive from the protected Docker volume directly into the empty database:
+
+   ```sh
+   set -o pipefail
+   docker compose --profile backup run --rm --no-deps --entrypoint cat backup \
+     /var/lib/labsoft/backups/restore.dump |
+     docker compose exec -T postgres pg_restore --exit-on-error --no-owner --no-acl \
+       --username=labsoft_owner --dbname=labsoft -
+   restore_status=$?
+   docker compose --profile backup run --rm --no-deps backup cleanup-restore
+   if [ "$restore_status" -ne 0 ]; then exit "$restore_status"; fi
+   ```
+
+4. Restore the full stack with `docker compose up -d --build --wait`, then run
+   `docker compose run --rm --no-deps api integrity-check`. Confirm the API is healthy and check the
+   backup status page before returning the service to users.
+5. Replace the temporary identity file with its placeholder and return the private identity to offline
+   storage. Do not keep decrypted archives on the server.
+
 ## Android staff app (T-37)
 
 - Build and install steps: `mobile/README.md` (local Gradle build, no EAS). Phone test walkthrough: `mobile/TESTING.md`.

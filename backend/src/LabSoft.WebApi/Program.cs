@@ -15,6 +15,7 @@ using LabSoft.WebApi.Middleware;
 using LabSoft.WebApi.Organization;
 using LabSoft.WebApi.Students;
 using LabSoft.WebApi.Reports;
+using LabSoft.WebApi.Backups;
 using LabSoft.WebApi;
 using LabSoft.WebApi.Hosting;
 using LabSoft.WebApi.Cloudflare;
@@ -36,6 +37,7 @@ builder.Services.AddOpenApi();
 
 var migrate = args.Length > 0 && string.Equals(args[0], "migrate", StringComparison.OrdinalIgnoreCase);
 var seed = args.Length > 0 && string.Equals(args[0], "seed", StringComparison.OrdinalIgnoreCase);
+var integrityCheck = args.Length > 0 && string.Equals(args[0], "integrity-check", StringComparison.OrdinalIgnoreCase);
 var importStudents = args.Length > 1 &&
     string.Equals(args[0], "students", StringComparison.OrdinalIgnoreCase) &&
     string.Equals(args[1], "import", StringComparison.OrdinalIgnoreCase);
@@ -79,7 +81,7 @@ static string RequireConnectionString(IServiceProvider services) =>
     builder.Services.AddDbContext<AppDbContext>((services, options) =>
         options.UseNpgsql(RequireConnectionString(services)).UseSnakeCaseNamingConvention());
 
-    if (!migrate && !seed && !importStudents)
+    if (!migrate && !seed && !importStudents && !integrityCheck)
     {
         builder.Services.AddScoped<TxRunner>();
         // The API container's root filesystem is read-only, so the key ring lives on a mounted volume
@@ -105,6 +107,7 @@ static string RequireConnectionString(IServiceProvider services) =>
         builder.Services.AddScoped<LowStockDigestJob>();
         builder.Services.AddScoped<IntegrityJob>();
         builder.Services.AddScoped<ReportService>();
+        builder.Services.AddScoped<IBackupStatusService, BackupStatusService>();
         builder.Services.AddScoped<ReportExportWorker>();
         builder.Services.AddSingleton<ReportRenderer>();
         builder.Services.AddScoped<IReportExportQueue, HangfireReportExportQueue>();
@@ -228,12 +231,12 @@ static string RequireConnectionString(IServiceProvider services) =>
 
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment() && !migrate && !seed && !importStudents)
+if (app.Environment.IsDevelopment() && !migrate && !seed && !importStudents && !integrityCheck)
 {
     app.MapOpenApi();
 }
 
-if (!migrate && !seed && !importStudents)
+if (!migrate && !seed && !importStudents && !integrityCheck)
 {
     app.ValidateDiscoveryUrl();
 }
@@ -308,6 +311,30 @@ if (importStudents)
     return;
 }
 
+if (integrityCheck)
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var result = await new IntegrityJob(
+        db,
+        TimeProvider.System,
+        scope.ServiceProvider.GetRequiredService<ILogger<IntegrityJob>>())
+        .RunAsync();
+    foreach (var finding in result.Findings)
+    {
+        Console.Error.WriteLine(finding);
+    }
+
+    Console.WriteLine(
+        $"Integrity check {(result.IsValid ? "passed" : "failed")}: {result.LedgerRowsChecked} ledger rows checked.");
+    if (!result.IsValid)
+    {
+        Environment.ExitCode = 1;
+    }
+
+    return;
+}
+
 app.MapGet("/health/live", () => Results.Ok(new { status = "ok" }));
 
 if (!migrate && !seed)
@@ -348,6 +375,7 @@ if (!migrate && !seed)
     app.MapLabLifecycleEndpoints();
     app.MapStocktakeEndpoints();
     app.MapReportEndpoints();
+    app.MapBackupStatusEndpoints();
 }
 
 app.Run();

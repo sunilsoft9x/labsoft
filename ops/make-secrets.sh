@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Generate the secret files compose.yaml mounts (Guide 6.3). Run once on the server from the repo root.
+# Generate the secret files compose.yaml mounts (Guide 6.3 and T-35). Run once on the server from the repo root.
 # Never commit the output: ./secrets is git-ignored and excluded from Docker build contexts.
 #
 #   ./ops/make-secrets.sh                 # create any missing secret; never overwrites existing ones
 #   ./ops/make-secrets.sh --dir /path     # write somewhere else (used by the compose smoke test)
 #
 # The directory is 0700 so other host users cannot read it; files are 0644 so the non-root
-# container users (api 10001, nginx 101, cloudflared 65532) can read their bind-mounted copies.
+# container users (api 10001, nginx 101, cloudflared 65532, backup 10001) can read their mounted copies.
 # Changing pg_owner_password after the first start has no effect: PostgreSQL reads it only on initdb.
 set -euo pipefail
 
@@ -39,6 +39,11 @@ write_if_missing pg_owner_password openssl rand -hex 32
 write_if_missing pg_app_password   openssl rand -hex 32
 write_if_missing jwt_signing_key   openssl rand -base64 48
 write_if_missing receipt_hmac_key  openssl rand -base64 48
+write_if_missing backup_host_token openssl rand -hex 32
+write_if_missing backup_age_recipient printf 'REPLACE_WITH_AGE_PUBLIC_RECIPIENT\n'
+write_if_missing backup_age_identity printf '# Copy the offline age identity here only while performing a restore drill.\n'
+write_if_missing rclone_config printf '# Configure remotes with rclone config --config secrets/rclone_config.\n'
+write_if_missing gdrive_sa_json printf '{}\n'
 
 owner_pw="$(tr -d '\n' < "$DIR/pg_owner_password")"
 app_pw="$(tr -d '\n' < "$DIR/pg_app_password")"
@@ -72,4 +77,7 @@ else
 fi
 if grep -q REPLACE_WITH "$DIR/cf_tunnel_token" "$DIR/cf_dns_api.ini" 2>/dev/null; then
   echo "Reminder: paste the Cloudflare tunnel token and DNS API token before starting the tunnel/certs profiles."
+fi
+if grep -q REPLACE_WITH "$DIR/backup_age_recipient" 2>/dev/null; then
+  echo "Reminder: configure the age public recipient and rclone remotes before running backups."
 fi

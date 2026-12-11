@@ -59,7 +59,10 @@ public sealed class DbScopeMiddleware(RequestDelegate next)
         }
 
         context.Response.Body = originalBody;
-        await originalBody.WriteAsync(response.Body, cancellationToken);
+        if (response.Body.Length > 0)
+        {
+            await originalBody.WriteAsync(response.Body, cancellationToken);
+        }
     }
 
     private static async Task<DatabaseScope> ResolveScopeAsync(

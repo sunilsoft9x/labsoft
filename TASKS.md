@@ -163,7 +163,7 @@ References like "Spec 5.3" point to `docs/architecture-v2.md`; "Guide 4.4" point
   `cloudflared` config, Access application with staff Allow policy and student Bypass policies (Spec 7.2), `CloudflareAccessMiddleware` validating `Cf-Access-Jwt-Assertion` (Guide 4.1), shared bypass-path config with a test. Write the dashboard steps into `docs/runbook.md`.
   Done when: from outside campus, staff pages ask for Cloudflare login and student pages do not; a tunnel request with a missing or forged Access token gets 403 from the API.
 
-- [ ] **T-35 Backups to Google Drive, OneDrive, NAS** · Tool: Copilot · Depends: T-32
+- [x] **T-35 Backups to Google Drive, OneDrive, NAS** · Tool: Copilot · Depends: T-32
   Guide 6.4: `backup.conf`, `backup.sh` with age encryption and rclone to each enabled remote, retention, status reporting to `/api/admin/backup-status`, monthly `restore-drill.sh`. Document `rclone config` steps for each remote in `docs/runbook.md`.
   Done when: one run uploads an encrypted file to each configured remote; the restore drill restores the latest file into a scratch container and the integrity check passes.
 

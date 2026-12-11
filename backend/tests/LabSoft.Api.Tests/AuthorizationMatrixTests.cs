@@ -76,6 +76,9 @@ public sealed class AuthorizationMatrixTests(WebApplicationFactory<Program> fact
         new("GET", "/api/students/lookup", Access.Staff),
         new("GET", "/api/students/search", Access.StaffWithLabRole),
         new("GET", "/api/admin/registry-status", Access.AdminOrDepartmentHead),
+        new("GET", "/api/admin/backup-status", Access.SuperAdmin),
+        // Machine endpoint: no user identity; the backup service proves itself with a Docker-secret bearer token.
+        new("POST", "/api/admin/backup-status", Access.BackupHostToken),
         new("GET", "/api/students/me", Access.Student),
         new("PATCH", "/api/students/me", Access.Student),
         new("GET", "/api/students/me/issues", Access.Student),
@@ -144,11 +147,14 @@ public sealed class AuthorizationMatrixTests(WebApplicationFactory<Program> fact
             var methods = endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods;
             Assert.NotNull(methods);
 
-            var isPublic = Matrix.Single(entry => entry.Pattern == pattern &&
-                methods.Contains(entry.Method)).Access == Access.Public;
+            var access = Matrix.Single(entry => entry.Pattern == pattern &&
+                methods.Contains(entry.Method)).Access;
+            var isPublic = access == Access.Public;
             var hasAuthorization = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Count > 0;
-            Assert.Equal(!isPublic, hasAuthorization);
-            if (isPublic)
+            Assert.Equal(!isPublic && access != Access.BackupHostToken, hasAuthorization);
+            // The backup-host route needs a database to reach its own token check, which this factory has
+            // not got; ExecutableAuthorizationMatrixTests asserts its 401 for every principal against PostgreSQL.
+            if (isPublic || access == Access.BackupHostToken)
             {
                 continue;
             }
@@ -174,6 +180,7 @@ public sealed class AuthorizationMatrixTests(WebApplicationFactory<Program> fact
         ReportsExporter,
         ExportOwner,
         Public,
+        BackupHostToken,
         AnyIdentity,
         Staff,
         Student,
