@@ -105,6 +105,9 @@ services:
     build:
       context: .
       dockerfile: nginx/Dockerfile
+      # Baked into the login page at build time: rebuild (up --build) after changing it in .env.
+      args:
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_WEB_CLIENT_ID:-}
     user: "101:101"
     read_only: true
     tmpfs: [/tmp]

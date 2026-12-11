@@ -89,7 +89,8 @@ checks. What is lost: Cloudflare's extra login in front of staff pages, so anyon
 reach the LabSoft sign-in page and the staff API (which answers 401 without a session).
 
 The web sign-in needs a real Google **Web application** OAuth client whose authorised JavaScript
-origins include `https://<host>`, in `.env` as `GOOGLE_WEB_CLIENT_ID`.
+origins include `https://<host>` (no redirect URI needed), in `.env` as `GOOGLE_WEB_CLIENT_ID`.
+The ID is built into the login page, so rebuild after changing it: `docker compose up -d --build --wait`.
 
 When the Access application is ready: finish steps 1 to 4 of "Cloudflare Access", set
 `CF_ACCESS_ENFORCE=true` (or delete the line), `docker compose up -d --wait`, and run the checks above.
